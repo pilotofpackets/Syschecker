@@ -511,6 +511,14 @@ CREATE TABLE IF NOT EXISTS teams (
     description   TEXT NOT NULL DEFAULT '',
     created_at    INTEGER NOT NULL
 );
+-- Teams automatisch zuordnen: die erste passende Regel gilt (teamrules.py)
+CREATE TABLE IF NOT EXISTS team_rules (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    position   INTEGER NOT NULL,
+    team_id    INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    rules_json TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL
+);
 
 -- Sicherheits-Grundcheck (siehe baseline.py)
 CREATE TABLE IF NOT EXISTS host_baseline (
@@ -1616,6 +1624,9 @@ class Database:
         ("hosts", "online_since", "INTEGER"),          # Beginn der aktuellen Verbindung (nach > 5 min Pause neu)
         ("metric_samples", "cpu_max", "REAL"),          # Minutenwerte vom Agent (alle 10–30 s gemessen): Spitze
         ("metric_samples", "mem_max", "REAL"),
+        ("vm_policy_runs", "duration", "INTEGER"),      # Sekunden für diese VM (Sicherung und Upload)
+        ("vm_policy_runs", "uploaded", "BIGINT"),       # hochgeladene Byte (externe Ziele), NULL = unbekannt
+        ("vm_policy_runs", "total", "BIGINT"),          # Größe der Sicherung dazu
         ("backup_target_space", "source", "TEXT NOT NULL DEFAULT ''"),   # api | df | about | '' (alt/unbekannt)
     ]
 

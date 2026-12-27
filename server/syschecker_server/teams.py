@@ -1,7 +1,7 @@
 """Teams: Verantwortliche für Hosts – Empfänger für gezielte Meldungen.
 
-Ein Host gehört einem Team direkt (Host-Seite) oder über eine Hostgruppe mit Team (z. B. „Reverse-Proxys“ →
-Team Netzwerk). Meldungen zu einem Host gehen zusätzlich an das Team – oder, je nach Einstellung, nur an das Team.
+Ein Host gehört einem Team direkt (Host-Seite), über eine Hostgruppe mit Team (z. B. „Reverse-Proxys“ →
+Team Netzwerk) oder über eine Regel der automatischen Zuordnung (teamrules.py, z. B. alle Clients → IT-Support). Meldungen zu einem Host gehen zusätzlich an das Team – oder, je nach Einstellung, nur an das Team.
 
 Empfänger eines Teams:
 - **Mitglieder**: syschecker-Benutzer; ihre E-Mail-Adresse wird beim Versand nachgeschlagen (geänderte Adresse
@@ -140,16 +140,18 @@ def save(db: Database, data: dict, tid: int | None = None) -> int:
 def delete(db: Database, tid: int) -> None:
     db.execute("UPDATE hosts SET team_id = NULL WHERE team_id = ?", (tid,))
     db.execute("UPDATE host_groups SET team_id = NULL WHERE team_id = ?", (tid,))
+    db.execute("DELETE FROM team_rules WHERE team_id = ?", (tid,))
     db.execute("DELETE FROM teams WHERE id = ?", (tid,))
 
 
 def team_map(db: Database) -> dict[str, dict]:
-    """host_id -> Team (direkt zugewiesen oder über die erste Gruppe mit Team, alphabetisch)."""
+    """host_id -> Team (direkt zugewiesen, sonst über die erste Gruppe mit Team, alphabetisch, sonst die erste passende Regel
+    der automatischen Zuordnung)."""
     teams = {t["id"]: t for t in db.query("SELECT * FROM teams")}
     if not teams:
         return {}
     out: dict[str, dict] = {}
-    from . import groups
+    from . import groups, teamrules
     with_team = [g for g in groups.list_groups(db) if g.get("team_id") in teams]
     if with_team:
         idx = groups._Index(db, with_team)
@@ -157,6 +159,8 @@ def team_map(db: Database) -> dict[str, dict]:
             for h in idx.hosts:
                 if h["id"] not in out and groups.matches(h, g["rules"], idx):
                     out[h["id"]] = dict(teams[g["team_id"]], via=f"Gruppe {g['name']}")
+    for hid, r in teamrules.assign(db, idx.hosts if with_team else db.list_hosts()).items():
+        out.setdefault(hid, dict(teams[r["team_id"]], via=f"Regel {r['text']}"))
     for r in db.query("SELECT id, team_id FROM hosts WHERE team_id IS NOT NULL"):
         if r["team_id"] in teams:
             out[r["id"]] = dict(teams[r["team_id"]], via="direkt")

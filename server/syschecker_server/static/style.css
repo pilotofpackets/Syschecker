@@ -1857,3 +1857,13 @@ textarea[data-list] + .rep-rows { width: 100%; }
 textarea[data-list]:disabled ~ .add-btn, textarea[data-list]:disabled ~ .rep-rows .x { display: none; }
 .dd-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .job-menu .menu-item.danger-text { color: var(--crit); }
+
+/* Inventar: Verteilung nach System und Gerät – Zeile mit Anteil, darunter ein schmaler Balken */
+.inv-dist { margin-bottom: 16px; }
+.inv-dist > .panel { margin-bottom: 0; }
+.dist-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: baseline; margin: 0 -8px;
+  padding: 8px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; }
+a.dist-item:hover { background: var(--hover); text-decoration: none; }
+.dist-l { overflow-wrap: anywhere; }
+.dist-n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dist-item .meter { grid-column: 1 / -1; }

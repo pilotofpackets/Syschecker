@@ -74,3 +74,27 @@ def test_inventory_import(app, client, api, web):
     r = web.post("/inventory/import", files={"file": ("i.csv", "Name;Inventarnummer\nsrv01;INV-5\n".encode())},
                  follow_redirects=False)
     assert r.status_code == 303 and app.state.db.get_host(ids["srv01"])["inventory_no"] == "INV-5"
+
+
+def test_mac_disk_counts_container_once():
+    """Mehrere APFS-Volumes teilen sich einen Container und melden alle dessen Größe; Angestecktes zählt nicht mit."""
+    from syschecker_server.inventory import mac_disk
+    gb = 10 ** 9
+    disks = [{"device": "/dev/disk3s5", "mount": "/", "total": 494 * gb, "used": 180 * gb, "free": 290 * gb},
+             {"device": "/dev/disk3s7", "mount": "/Volumes/Arbeit", "total": 494 * gb, "used": 10 * gb, "free": 290 * gb},
+             {"device": "/dev/disk6s1", "mount": "/Volumes/USB", "total": 2000 * gb, "used": gb, "free": 1999 * gb}]
+    assert mac_disk(disks) == (494 * gb, 204 * gb)
+    assert mac_disk(disks[1:]) == (0, 0)
+
+
+def test_mac_inventory_disk_size(app, client, api):
+    creds = enroll(client, "mac01")
+    a = TestClient(app)
+    a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
+    rep = make_report("mac01")
+    rep["os"] = {"id": "macos", "version_id": "27.3", "pretty_name": "macOS 27.3"}
+    vol = {"fstype": "apfs", "total": 494 * 10 ** 9, "used": 100 * 10 ** 9, "free": 247 * 10 ** 9}
+    rep["disks"] = [dict(vol, device="/dev/disk3s5", mount="/"), dict(vol, device="/dev/disk3s7", mount="/Volumes/Arbeit")]
+    assert a.post("/api/v1/agent/report", json=rep).status_code == 200
+    row = api.get("/api/v1/inventory").json()["items"][0]
+    assert row["os_family"] == "macos" and (row["disk_gb"], row["disk_used_pct"]) == (494, 50)

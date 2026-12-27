@@ -367,6 +367,12 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
   was zu tun ist.
 - Während eines Laufs zeigt *VM-Sicherung* den Fortschritt: erst die Sicherung („Sicherung 45 % (2,0 GiB von
   4,5 GiB)“), dann den Upload („Upload 15 %“) mit Balken. Das gilt auch für *Jetzt sichern* auf der VM-Seite.
+- **Dauer und Upload im Protokoll:** Ein Plan schreibt zu Beginn, wie lange der Lauf voraussichtlich dauert und wie viel
+  hochgeladen wird, nach jeder VM ihre Dauer, die Restzeit und die bisher hochgeladene Menge, am Ende die Bilanz mit
+  Schätzung und Ergebnis nebeneinander. Geschätzt wird je VM aus den letzten drei erfolgreichen Läufen des Plans, neue
+  VMs nach Plattengröße; läuft es schneller oder langsamer, passt sich die Restzeit an. Nach der ersten Sicherung an ein
+  leeres Ziel liegt die Schätzung noch zu hoch, weil danach nur Änderungen übertragen werden. Mengen gibt es nur bei
+  externen Zielen. API: `duration`, `uploaded` und `total` in `GET /api/v1/vm-policies/{id}/runs`.
 - Für S3 entweder einen eigenen Bucket nehmen oder einen Präfix; Versionierung/Object-Lock des Buckets bleiben unberührt.
 
 ### Bandbreite und Upload-Zeitfenster

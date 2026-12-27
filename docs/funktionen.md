@@ -67,7 +67,9 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
   Standort – CSV/JSON-Export und CSV-Import. [inventar.md](inventar.md)
 - **Globale Suche** nach Host, IP, MAC, Paket, Konto, Container, Dienst.
 - **Hostgruppen** nach Diensten, Paketen, Tags, Profilen, Kategorien, Namensmustern oder fest; **Teams** mit
-  Verantwortlichen, Ansprechpartner und Standort je Host; der Ansprechpartner des Teams gilt für alle Hosts ohne eigenen.
+  Verantwortlichen, Ansprechpartner und Standort je Host – auch bei Clients und Proxmox-Nodes; der Ansprechpartner des
+  Teams gilt für alle Hosts ohne eigenen. **Regeln** ordnen Teams automatisch zu, z. B. ein Standard-Team für alle
+  Clients oder nach System, Name (regulärer Ausdruck), Tag und Netz. [clients.md](clients.md#standard-team-für-clients)
 - **Gefundene Geräte ohne Agent** aus Active Directory, Windows-DHCP, Kea und OPNsense (mehrere Instanzen).
   [clients.md](clients.md#gefundene-geräte-ad-dhcp)
 
@@ -170,7 +172,7 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
 [proxmox.md → VM-Sicherung](proxmox.md#vm-sicherung-und-sicherungsziele)
 
 - **Sicherungs- und Snapshot-Pläne** je VM, Gruppe oder Umgebung; „Jetzt sichern“ für einzelne VMs;
-  Fortschritt mit Restzeit.
+  Fortschritt mit Restzeit, Dauer und Upload-Menge vorher geschätzt und am Ende gemessen.
 - **Ziele:** Proxmox-Storages, **PBS**, **S3, SFTP, FTP**, **Restic, Borg, Rclone** (verschlüsselt); Einrichtung
   auf den Nodes per Knopf; fehlende Werkzeuge werden mitinstalliert.
 - **Bandbreite und Upload-Zeitfenster** je Ziel, **Platz am Ziel** mit Verlauf und Warnung, Bedarf je VM.

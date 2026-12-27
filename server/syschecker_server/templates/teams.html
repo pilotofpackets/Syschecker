@@ -4,10 +4,10 @@
 {% block title %}Teams{% endblock %}
 {% block content %}
 {% call m.page_head('Teams & Verantwortliche', 'Wer kümmert sich um welche Maschinen? Ein Team bekommt die Meldungen „seiner“ Maschinen – per E-Mail und/oder in eigene Kanäle (Slack, Microsoft Teams, Webhook).') %}
-  {% if can('admin') %}<a class="btn" href="/teams?edit=new">＋ Neues Team</a>{% endif %}
+  {% if can('admin') %}<a class="btn" href="/teams?edit=new">＋ Neues Team</a>{% if teams_ %}<a class="btn secondary" href="/teams?rule=new">＋ Neue Regel</a>{% endif %}{% endif %}
 {% endcall %}
 {% call sec.explain('So ordnest du Maschinen zu') %}
-  <p class="m-0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich) oder für alle Maschinen einer Gruppe (<a class="ref" href="/groups">Maschinen → Gruppen</a>). Ob Meldungen zusätzlich an alle gehen, stellst du unter <a class="ref" href="/settings/notifications">Benachrichtigungen</a> ein.</p>
+  <p class="m-0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich), für alle Maschinen einer Gruppe (<a class="ref" href="/groups">Maschinen → Gruppen</a>) oder automatisch mit einer Regel, z. B. alle Clients an ein Standard-Team. Gilt mehreres, zählt es in dieser Reihenfolge. Ob Meldungen zusätzlich an alle gehen, stellst du unter <a class="ref" href="/settings/notifications">Benachrichtigungen</a> ein.</p>
 {% endcall %}
 
 {% if editing and can('admin') %}
@@ -58,6 +58,58 @@
 {% endcall %}
 {% endif %}
 
+{% if rule_open and teams_ and can('admin') %}
+{% set rr = rule.rules if rule else {} %}
+{% call m.open_panel('dlg-rule', 'Regel bearbeiten' if rule else 'Neue Regel', 'Welche Maschinen automatisch zu einem Team gehören – auch solche, die erst später dazukommen', '/teams') %}
+  <form method="post" action="/teams/rules" class="form-sheet" id="ruleform">
+    <input type="hidden" name="id" value="{{ rule.id if rule else '' }}">
+    <div class="form-grid">
+      <label class="lbl" for="r_team">Team <span class="req">*</span></label>
+      <div class="ctl"><select id="r_team" name="team" required><option value="">– auswählen –</option>{% for t in teams_ %}<option value="{{ t.id }}" {{ 'selected' if rule and rule.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></div>
+    </div>
+
+    <div class="form-sec">Welche Maschinen?</div>
+    <p class="form-sec-note">Leere Felder zählen nicht. Mehrere Felder müssen <strong>alle</strong> zutreffen, innerhalb eines Felds reicht ein Treffer. Für ein Standard-Team genügt „Clients“.</p>
+    <div class="form-grid">
+      <div class="lbl">Rolle</div>
+      <div class="ctl">{{ m.chips('roles', RULE_ROLES.items()|list, rr.roles) }}</div>
+      <div class="lbl">System</div>
+      <div class="ctl">{{ m.chips('systems', RULE_SYSTEMS.items()|list, rr.systems) }}</div>
+      <div class="lbl">Name</div>
+      <div class="ctl">{{ m.replist('r-names', 'names', rr.names, 'z. B. ^nb-ber-', '+ Ausdruck hinzufügen') }}
+        <div class="help">Regulärer Ausdruck, Groß- und Kleinschreibung egal. <code>^nb-</code> = beginnt mit „nb-“, <code>-dev$</code> = endet auf „-dev“, <code>^nb-\d{3}$</code> = „nb-“ und genau drei Ziffern.</div></div>
+      <div class="lbl">Tag</div>
+      <div class="ctl">{{ m.chips('tags', (all_tags + (rr.tags or []))|unique|list, rr.tags, 'Noch keine Tags an Maschinen vergeben') }}</div>
+      <div class="lbl">Netz</div>
+      <div class="ctl">{{ m.replist('r-nets', 'networks', rr.networks, 'z. B. 192.0.2.0/24', '+ Netz hinzufügen') }}
+        <div class="help">Zählt mit der Hauptadresse der Maschine. Bei Notebooks unterwegs ändert sich das Team mit dem Netz.</div></div>
+    </div>
+
+    <div class="form-sec">Vorschau</div>
+    <div class="preview" id="r_preview"><span class="muted">Die Maschinen stehen hier, sobald ein Merkmal gewählt ist.</span></div>
+    <div class="form-actions"><button type="submit">Speichern</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+  </form>
+{% endcall %}
+<script>
+(function () {
+  var f = document.getElementById('ruleform'), out = document.getElementById('r_preview'), t = null;
+  function esc(s) { var d = document.createElement('span'); d.textContent = s; return d.innerHTML; }
+  function run() {
+    fetch('/teams/rules/preview', {method: 'POST', body: new FormData(f), credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.error) { out.innerHTML = '<span class="muted">' + esc(d.error) + '</span>'; return; }
+      if (!d.count) { out.innerHTML = '<span class="muted">Trifft derzeit auf <strong>keine</strong> Maschine zu.</span>'; return; }
+      out.innerHTML = 'Trifft derzeit auf <strong>' + d.count + (d.count === 1 ? ' Maschine' : ' Maschinen') + '</strong> zu: ' + d.hosts.map(function (h) { return '<span class="badge">' + esc(h) + '</span>'; }).join(' ');
+    }).catch(function () {});
+  }
+  function later(ms) { clearTimeout(t); t = setTimeout(run, ms); }
+  f.addEventListener('change', function () { later(250); });
+  f.addEventListener('input', function () { later(500); });
+  f.addEventListener('click', function (e) { if (e.target.closest('[data-remove]')) later(250); });
+  run();
+})();
+</script>
+{% endif %}
+
 {% if true %}
 <div class="vt-grid">
 {% for t in teams_ %}
@@ -81,6 +133,22 @@
 {% endif %}
 
 {% if teams_ %}
+<div class="rowlist" id="regeln" style="margin-top:16px;--rl-cols: auto minmax(0, 2fr) minmax(0, 1fr) auto">
+  <div class="rl-head"><h2>Automatische Zuordnung</h2><span class="tab-n">{{ rules_|length }}</span></div>
+  {% for r in rules_ %}
+  <div class="rl-row">
+    <span class="muted">{{ loop.index }}</span>
+    <div class="rl-main"><div class="rl-title">{{ r.text }}</div><div class="rl-sub">gilt gerade für {{ r.used|count('Maschine|Maschinen') }}</div></div>
+    <div class="rl-main"><span class="badge">{{ r.team }}</span></div>
+    {% if can('admin') %}<div class="btn-row">
+      {% if rules_|length > 1 %}<form class="inline" method="post" action="/teams/rules/{{ r.id }}/move"><input type="hidden" name="step" value="-1"><button type="submit" class="small secondary" aria-label="nach oben" title="nach oben"{{ ' disabled' if loop.first }}>↑</button></form>
+      <form class="inline" method="post" action="/teams/rules/{{ r.id }}/move"><input type="hidden" name="step" value="1"><button type="submit" class="small secondary" aria-label="nach unten" title="nach unten"{{ ' disabled' if loop.last }}>↓</button></form>{% endif %}
+      <a class="act quiet" href="/teams?rule={{ r.id }}">{{ m.icon('edit') }}Bearbeiten</a>
+      {{ m.delete_action('/teams/rules/' ~ r.id ~ '/delete', 'Regel „' ~ r.text ~ '“ löschen? Die Maschinen verlieren dieses Team.', 'Regel löschen') }}</div>{% endif %}
+  </div>
+  {% else %}<div class="rl-empty">Noch keine Regeln. Damit bekommen z. B. alle Clients ein Standard-Team, auch neue.</div>{% endfor %}
+  {% if rules_|length > 1 %}<div class="rl-row" style="--rl-cols: 1fr"><span class="muted fs-13">Von oben nach unten: Die erste passende Regel gilt. Das Standard-Team gehört deshalb ans Ende.</span></div>{% endif %}
+</div>
 <div class="rowlist" style="margin-top:16px">
   <div class="rl-head"><h2>Maschinen ohne Team</h2><span class="tab-n">{{ without|length }}</span></div>
   <div class="rl-row" style="--rl-cols: 1fr"><div class="chip-wrap">{% for h in without %}<a class="hchip" href="/hosts/{{ h.id }}">{{ h.hostname }}</a>{% else %}<span class="muted">✓ Alle Maschinen haben ein Team.</span>{% endfor %}</div></div>

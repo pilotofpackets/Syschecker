@@ -1,6 +1,6 @@
 {# Reiter „Git“ eines Hosts. Erwartet: host, git_projects, git_found, GIT_ACTIONS, GIT_INTERVALS #}
 {% import "_macros.html" as m with context %}
-{% set GIT_STATES = {"uncloned": ("noch nicht geklont", "warn"), "current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"), "ahead": ("lokal voraus", "warn"), "dirty": ("lokale Änderungen", "warn"), "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")} %}
+{% set GIT_STATES = {"uncloned": ("noch nicht geklont", "warn"), "current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"), "ahead": ("lokal voraus", "warn"), "dirty": ("lokale Änderungen", "warn"), "detached": ("fester Stand, kein Branch", ""), "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")} %}
 {% set unbound = git_found.repos|rejectattr('bound')|list %}
 <div class="btn-row git-bar">
   {% if can('admin') and git_found.enabled %}<button type="button" data-open="dlg-git-add">＋ Projekt hinzufügen</button>
@@ -39,7 +39,7 @@
   <div class="toolbar git-card-h">
     <h2 class="git-title">{{ p.name }} {% if p.set_id %}<a href="/git/sets/{{ p.set_id }}" class="badge" title="Gemeinsames Projekt {{ p.set_name }}: auf mehreren Maschinen gleich eingerichtet">gemeinsam</a> {% endif %}{% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy" title="Job #{{ p.busy.job_id }} – Protokoll ansehen">{{ p.busy.label }}</a>{% else %}<span class="badge {{ label[1] }}">{{ label[0] }}{% if p.state == 'behind' %} · {{ (st.behind)|count('Commit|Commits') }}{% endif %}</span>{% endif %}</h2>
     {% if can('operator') %}<div class="btn-row">
-      {% if p.state != 'uncloned' %}<form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ host.hostname }} aktualisieren (git pull{{ ' und ' ~ p.script if p.script }})?"><button type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Jetzt aktualisieren</button></form>{% endif %}
+      {% if p.state not in ('uncloned', 'detached') %}<form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ host.hostname }} aktualisieren (git pull{{ ' und ' ~ p.script if p.script }})?"><button type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Jetzt aktualisieren</button></form>{% endif %}
       <details class="dropdown job-menu"><summary class="btn secondary">Mehr ▾</summary><div class="dropdown-menu">
         <div class="menu-group">Ausführen</div>
         <form method="post" action="/git/{{ p.id }}/check"><button type="submit" class="menu-item"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Abgleichen</button></form>
@@ -78,9 +78,19 @@
     {% if not https %}<form method="post" action="/git/{{ p.id }}/keygen" class="mt-10"><button type="submit" class="secondary">Deploy-Key anlegen</button></form>{% endif %}
   </div>
   {% endif %}
+  {% if p.state == 'detached' %}
+  <div class="note git-next">
+    {% if p.is_syschecker %}<strong>Das ist syschecker selbst.</strong>
+    <p class="help">Ein Update stellt dieses Verzeichnis auf den signierten Stand des Releases, nicht auf einen Branch – das ist richtig so. Neue Versionen zeigt und installiert syschecker auf seiner eigenen Update-Seite. Als Git-Projekt wird das Verzeichnis nicht gebraucht: „Mehr“, dann „Nicht mehr verwalten“ entfernt nur diesen Eintrag.</p>
+    {% if can('admin') %}<div class="btn-row"><a class="btn secondary" href="/settings/update">syschecker aktualisieren</a></div>{% endif %}
+    {% else %}<strong>Kein Branch ausgecheckt.</strong>
+    <p class="help">Auf der Maschine liegt ein einzelner Commit oder ein Tag. Ob es Neues gibt, lässt sich so nicht feststellen, und aktualisieren geht erst wieder mit einem Branch. Auf der Maschine im Verzeichnis ausführen, danach hier abgleichen:</p>
+    <pre class="cmd">git checkout {{ p.branch or 'main' }}</pre>{% endif %}
+  </div>
+  {% endif %}
   <dl class="facts">
     <dt>Verzeichnis</dt><dd class="mono">{{ p.path }}</dd>
-    <dt>Branch</dt><dd>{{ st.branch or '–' }}{% if st.upstream %} <span class="muted">→ {{ st.upstream }}</span>{% endif %}{% if p.branch %} <span class="muted">(erwartet: {{ p.branch }})</span>{% endif %}</dd>
+    <dt>Branch</dt><dd>{{ 'keiner – fester Stand' if st.branch == 'HEAD' else st.branch or '–' }}{% if st.upstream %} <span class="muted">→ {{ st.upstream }}</span>{% endif %}{% if p.branch %} <span class="muted">(erwartet: {{ p.branch }})</span>{% endif %}</dd>
     <dt>Stand auf dem Server</dt><dd>{% if st.head %}<span class="mono">{{ st.head.sha[:10] }}</span> {{ st.head.subject }} <span class="muted">– {{ st.head.author }}, {{ st.head.time|dt }}</span>{% else %}–{% endif %}</dd>
     {% if p.state == 'behind' and st.remote_head %}<dt>Neuer Stand</dt><dd><span class="mono">{{ st.remote_head.sha[:10] }}</span> {{ st.remote_head.subject }} <span class="muted">– {{ st.remote_head.author }}, {{ st.remote_head.time|dt }}</span></dd>{% endif %}
     {% if st.dirty %}<dt>Lokale Änderungen</dt><dd>{{ (st.dirty)|count('Datei|Dateien') }} – ein Pull wird verweigert, bis sie eingecheckt oder verworfen sind</dd>{% endif %}

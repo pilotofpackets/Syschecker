@@ -165,23 +165,7 @@
   {% set hd = (host.facts.hardening if host.facts else none) or {} %}{% set dnsf = ((host.facts.net if host.facts else none) or {}).dns or {} %}
   <div class="panel" id="eigenschaften">
     <div class="props">
-      <div class="props-sec">
-        <h3>Zuordnung {% if can('operator') %}<button type="button" class="link-btn" data-open="dlg-assign">Bearbeiten</button>{% endif %}</h3>
-        <dl>
-          <dt>Profil</dt><dd>{% if host.pve_node %}<span class="badge" title="Feste Kategorie: syschecker gleicht auf Proxmox-Nodes nur ab und ändert nichts – deshalb kein Soll-Profil">🛡 Proxmox-Node</span> <span class="muted">nur Abgleich</span>{% elif host.profile %}<a href="/profiles/{{ host.profile }}">{{ host.profile }}</a>{% else %}<span class="muted">keins</span>{% endif %}</dd>
-          <dt>Tags</dt><dd>{% for t in (host.tags or '').split(',') if t.strip() %}<span class="badge">{{ t.strip() }}</span> {% else %}<span class="muted">–</span>{% endfor %}</dd>
-          <dt>Gruppen</dt><dd>{% for g in host_groups %}<a class="badge" href="/groups">{{ g }}</a> {% else %}<span class="muted">keine</span>{% endfor %}</dd>
-        </dl>
-      </div>
-      <div class="props-sec">
-        <h3>Verantwortlich {% if can('operator') %}<button type="button" class="link-btn" data-open="dlg-owner">Bearbeiten</button>{% endif %}</h3>
-        <dl>
-          <dt>Team</dt><dd>{{ owner_team.name ~ (' (über ' ~ owner_team.via ~ ')' if owner_team.via != 'direkt' else '') if owner_team else '–' }}</dd>
-          <dt>Ansprechpartner</dt><dd>{{ owner_contact or '–' }}{% if contact_from_team %} <span class="muted">(vom Team)</span>{% endif %}</dd>
-          <dt>Standort</dt><dd>{{ host.location or '–' }}</dd>
-          <dt>Notiz</dt><dd>{{ host.notes or '–' }}</dd>
-        </dl>
-      </div>
+      {% include "_host_props.html" %}
       <div class="props-sec" id="zeit-dns">
         <h3>Zeit &amp; DNS <span style="display:flex;gap:12px">{% if can('operator') %}<button type="button" class="link-btn" data-open="dlg-time">NTP ändern</button><button type="button" class="link-btn" data-open="dlg-dns">DNS ändern</button>{% endif %}</span></h3>
         <dl>
@@ -197,28 +181,8 @@
     {% if can('admin') %}<div style="text-align:right;margin-top:4px"><button type="button" class="link-btn danger" data-open="dlg-delete">Host entfernen</button></div>{% endif %}
   </div>
 
+  {% include "_host_props_edit.html" %}
   {% if can('operator') %}
-  {% call m.drawer('dlg-assign', 'Zuordnung', host.hostname, '/hosts/' ~ host.id ~ '/meta') %}
-    <label class="dfield"><span class="dlabel">Profil (Soll-Zustand)</span>
-      <select name="profile"><option value="">– keins –</option>{% for p in profiles %}<option {{ 'selected' if p.name == host.profile }}>{{ p.name }}</option>{% endfor %}</select></label>
-    <div class="dfield"><span class="dlabel">Tags</span>
-      {{ m.replist('as-tags', 'tags', (host.tags or '').split(',')|map('trim')|select|list, 'z. B. web, produktion', '+ Tag hinzufügen') }}</div>
-    {% if can('admin') and all_groups %}
-    <div class="dfield"><span class="dlabel">Feste Gruppen</span><input type="hidden" name="groups_sent" value="1">
-      {{ m.chips('groups', all_groups|map(attribute='name')|list, all_groups|selectattr('fixed')|map(attribute='name')|list) }}
-      <span class="help">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben davon unberührt. <a class="btn small secondary" href="/groups?edit=new">Neue Gruppe</a></span></div>
-    {% endif %}
-  {% endcall %}
-
-  {% call m.drawer('dlg-owner', 'Verantwortlich', host.hostname, '/hosts/' ~ host.id ~ '/owner') %}
-    <label class="dfield"><span class="dlabel">Team</span>
-      <select name="team" data-contact-into="ow_contact"><option value="" data-contact="{{ owner_team.contact if owner_team and owner_team.via != 'direkt' else '' }}">{{ '– (über Gruppe: ' ~ owner_team.name ~ ')' if owner_team and owner_team.via != 'direkt' else '–' }}</option>{% for t in all_teams %}<option value="{{ t.id }}" data-contact="{{ t.contact }}" {{ 'selected' if host.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
-      {% if not all_teams %}<span class="help">Teams anlegen: <a class="ref" href="/teams">Maschinen → Teams</a></span>{% endif %}</label>
-    <label class="dfield"><span class="dlabel">Ansprechpartner</span><input id="ow_contact" name="contact" value="{{ host.contact or '' }}" placeholder="Max Muster, Tel. 123"><span class="help">Leer = Ansprechpartner des Teams.</span></label>
-    <label class="dfield"><span class="dlabel">Standort</span><input name="location" value="{{ host.location or '' }}" placeholder="RZ1, Rack 4, HE 12"></label>
-    <label class="dfield"><span class="dlabel">Notiz</span><textarea name="notes" rows="3">{{ host.notes or '' }}</textarea></label>
-  {% endcall %}
-
   {% call m.drawer('dlg-time', 'NTP & Zeitzone', 'Setzt die Zeitserver auf ' ~ host.hostname ~ ' (nur diese werden gefragt)', '/hosts/' ~ host.id ~ '/time', 'NTP-Server/Zeitzone auf diesem Host setzen?', 'Zeit setzen') %}
     <div class="dfield"><span class="dlabel">NTP-Server</span>
       {{ m.replist('tm-servers', 'servers', time_wanted.servers if time_wanted else [], 'ntp.intern oder 10.0.0.1', '+ Server hinzufügen') }}

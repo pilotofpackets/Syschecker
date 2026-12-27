@@ -562,6 +562,12 @@ the PDF as well. API: `GET /api/v1/reports/backup?month=YYYY-MM&format=json|pdf`
 - During a run *VM backup* shows the progress: first the backup ("Backup 45 % (2.0 GiB of 4.5 GiB)"), then the upload
   ("Upload 15 %" or "Restic 40 % checked (transfers changes only)") with a bar. The same applies to *Back up now* on the
   VM page.
+- **Duration and upload in the log:** at the start a plan writes how long the run will probably take and how much will be
+  uploaded, after each VM its duration, the remaining time and the amount uploaded so far, and at the end the totals with
+  estimate and result side by side. Estimates use the last three successful runs of the plan per VM, new VMs go by disk
+  size; if a run is faster or slower, the remaining time adapts. After the first backup to an empty target the estimate is
+  still too high, because later runs transfer changes only. Amounts exist only for external targets. API: `duration`,
+  `uploaded` and `total` in `GET /api/v1/vm-policies/{id}/runs`.
 - For S3 use either a separate bucket or a prefix; versioning/object lock of the bucket are left alone.
 
 ### Bandwidth and upload window

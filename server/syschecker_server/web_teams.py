@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import groups, teams
+from . import groups, teamrules, teams
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .permissions import require_host
@@ -15,13 +15,25 @@ router = APIRouter(include_in_schema=False)
 
 
 @router.get("/teams", response_class=HTMLResponse)
-def teams_page(request: Request, edit: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
+def teams_page(request: Request, edit: str = "", rule: str = "", user: str = Depends(require_web_user), db: Database = Depends(get_db)):
     tlist, without = teams.overview(db)
     team = teams.get_team(db, edit) if edit and edit != "new" else None
     users = db.list_users()
     user_opts = [(u["username"], u["username"] + (f" · {u['email']}" if u["email"] else " · keine E-Mail hinterlegt")
                   + (" · deaktiviert" if u["disabled"] else "")) for u in users]
-    return render(request, "teams.html", teams_=tlist, editing=bool(edit), team=team, without=without,
+    rules = teamrules.list_rules(db)
+    count = {}
+    for t in tlist:
+        for h in t["members"]:
+            count[(t["id"], h["via"])] = count.get((t["id"], h["via"]), 0) + 1
+    for r in rules:
+        r["used"] = count.get((r["team_id"], f"Regel {r['text']}"), 0)
+    return render(request, "teams.html", rules_=rules, rule_open=rule == "new" or rule.isdigit(),
+                  rule=next((r for r in rules if str(r["id"]) == rule), None), RULE_ROLES=teamrules.ROLES,
+                  RULE_SYSTEMS=teamrules.SYSTEMS,
+                  all_tags=sorted({t.strip() for h in db.query("SELECT tags FROM hosts") for t in (h["tags"] or "").split(",")
+                                   if t.strip()}, key=str.lower) if rule else [],
+                  teams_=tlist, editing=bool(edit), team=team, without=without,
                   group_teams=[g for g in groups.list_groups(db) if g.get("team_id")], user_opts=user_opts,
                   team_users=[u for u in (team.get("member_users") or "").split(",") if u] if team else [],
                   team_emails=[e for e in (team["emails"] or "").split(",") if e] if team else [],
@@ -55,6 +67,56 @@ def team_delete(tid: int, user: str = Depends(web_role("admin")), db: Database =
     teams.delete(db, tid)
     db.audit(user, "team.delete", t["name"])
     return redirect("/teams", msg=f"Team „{t['name']}“ gelöscht")
+
+
+def _rule_form(form) -> dict:
+    return {k: form.getlist(k) for k in teamrules.KEYS}
+
+
+@router.post("/teams/rules/preview")
+async def rule_preview(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Live-Vorschau im Formular: welche Maschinen treffen die Merkmale?"""
+    try:
+        r = teamrules.clean(_rule_form(await request.form()))
+    except ValueError as e:
+        return JSONResponse({"error": str(e), "count": 0, "hosts": []})
+    hosts = [h["hostname"] for h in db.list_hosts() if teamrules.matches(h, r)]
+    return JSONResponse({"count": len(hosts), "hosts": hosts[:200]})
+
+
+@router.post("/teams/rules")
+async def rule_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    form = await request.form()
+    rid = int(form.get("id")) if str(form.get("id") or "").isdigit() else None
+    try:
+        t = teams.get_team(db, form.get("team"))
+        if not t:
+            raise ValueError("Team auswählen")
+        if rid and not teamrules.get(db, rid):
+            raise ValueError("Regel gibt es nicht mehr")
+        r = teamrules.clean(_rule_form(form))
+    except ValueError as e:
+        return redirect(f"/teams?rule={rid or 'new'}", err=str(e))
+    teamrules.save(db, t["id"], r, rid)
+    db.audit(user, "team.rule", f"{teamrules.describe(r)} -> {t['name']}")
+    return redirect("/teams#regeln", msg="Regel gespeichert")
+
+
+@router.post("/teams/rules/{rid}/move")
+def rule_move(rid: int, step: int = Form(...), user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    teamrules.move(db, rid, -1 if step < 0 else 1)
+    db.audit(user, "team.rule", f"Reihenfolge geändert (Regel {rid})")
+    return redirect("/teams#regeln")
+
+
+@router.post("/teams/rules/{rid}/delete")
+def rule_delete(rid: int, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    r = teamrules.get(db, rid)
+    if not r:
+        raise HTTPException(status_code=404)
+    teamrules.delete(db, rid)
+    db.audit(user, "team.rule", f"gelöscht: {r['text']} -> {r['team']}")
+    return redirect("/teams#regeln", msg="Regel gelöscht")
 
 
 @router.post("/hosts/{host_id}/owner")

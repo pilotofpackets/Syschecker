@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import backuptargets, proxmox, restoretest, runlock, staging, storagebox, targetspace, tasks
+from . import backupstats, backuptargets, proxmox, restoretest, runlock, staging, storagebox, targetspace, tasks
 from .db import Database, now
 from .plural import count as pl_count
 
@@ -155,9 +155,11 @@ def live_check(db: Database, client, vm: dict) -> None:
         raise Skip("ist eine Test-VM des Wiederherstellungstests")
 
 
-def _record(db: Database, pid: int, vm: dict, ok: bool, message: str) -> None:
-    db.execute("INSERT INTO vm_policy_runs(policy_id, ts, vm, ok, message) VALUES(?, ?, ?, ?, ?)",
-               (pid, now(), f"{vm['cluster']}/{vm['vmid']} {vm['name'] or ''}".strip(), 1 if ok else 0, message[:500]))
+def _record(db: Database, pid: int, vm: dict, ok: bool, message: str, seconds: float, sizes: dict) -> None:
+    db.execute("INSERT INTO vm_policy_runs(policy_id, ts, vm, ok, message, duration, uploaded, total) "
+               "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+               (pid, now(), f"{vm['cluster']}/{vm['vmid']} {vm['name'] or ''}".strip(), 1 if ok else 0, message[:500],
+                round(seconds), sizes.get("uploaded"), sizes.get("total")))
 
 
 TASK_KINDS = {"backup": "vm_backup_plan", "snapshot": "vm_snapshot_plan", "restore_test": "vm_restore_test"}
@@ -169,18 +171,19 @@ def run(db: Database, p: dict, client_for=None, by: str = "") -> tuple[int, int]
     tid = tasks.start(db, TASK_KINDS.get(p["kind"], "vm_backup_plan"), f"Plan „{p['name']}“", by or "Zeitplan",
                       describe_target(db, p["target"]), "/vm-policies#plaene", {"policy_id": p["id"]})
     db.execute("UPDATE vm_policies SET last_task_id = ? WHERE id = ?", (tid, p["id"]))
+    numbers: list[str] = []                       # Dauer und Upload für die Jobliste
     try:
         with tasks.bound(db, tid):
-            ok, bad = _run(db, p, client_for, tid)
+            ok, bad = _run(db, p, client_for, tid, numbers)
     except Exception as e:
         tasks.log_line(db, tid, f"Abgebrochen: {e}")
         tasks.finish(db, tid, False, f"Abgebrochen: {e}")
         raise
-    tasks.finish(db, tid, not bad, f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else ""))
+    tasks.finish(db, tid, not bad, " – ".join([f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else ""), *numbers]))
     return ok, bad
 
 
-def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
+def _run(db: Database, p: dict, client_for, tid: int, numbers: list[str]) -> tuple[int, int]:
     from .vms import _client_for
     client_for = client_for or (lambda vm: _client_for(db, vm, timeout=60))
     if p["kind"] == "restore_test":
@@ -204,32 +207,37 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
     todo = vms_for(db, p["target"])
     tasks.log_line(db, tid, f"{pl_count(len(todo), 'VM|VMs')}: " + (", ".join(f"{v['vmid']} {v.get('name') or ''}".strip()
                                                              for v in todo) or "keine – Auswahl des Plans prüfen"))
-    # Restzeit schätzen: Gewicht je VM = Plattengröße (ohne Angabe 1 GiB); nach der ersten VM aus der bisherigen Dauer
-    weights = [max(int(v.get("maxdisk") or 0), 1 << 30) for v in todo]
-    if p["kind"] == "backup" and todo:
-        tasks.log_line(db, tid, f"Platten zusammen {_gib(sum(weights))} – die Restzeit wird nach der ersten VM "
-                                "geschätzt")
-    loop_start, done_w = time.time(), 0
+    # Dauer und Upload schätzen (aus den letzten Läufen, sonst nach Plattengröße ab der zweiten VM)
+    forecast = backupstats.Forecast(todo, backupstats.history(db, p["id"])) if p["kind"] == "backup" and todo else None
+    if forecast:
+        tasks.log_line(db, tid, forecast.intro())
+    loop_start, sent = time.time(), 0
+    done: list[dict] = []                         # erfolgreiche VMs mit Dauer und Upload
     free: dict = {}                               # in diesem Lauf gemessener freier Platz je Ziel
     for i, vm in enumerate(todo, 1):
         if tasks.cancel_requested(db, tid):
             tasks.log_line(db, tid, f"Abgebrochen – {pl_count(len(todo) - i + 1, 'VM|VMs')} nicht mehr bearbeitet: "
                                     + ", ".join(str(v["vmid"]) for v in todo[i - 1:]))
             break
-        eta = eta_text(time.time() - loop_start, done_w, sum(weights)) if p["kind"] == "backup" else ""
-        base = (f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip()
-                + (f" (noch ca. {eta})" if eta else ""))
-        db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (base, p["id"]))
+        began, sizes = time.time(), {}
 
-        def progress(text, base=base):
-            db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (f"{base} – {text}", p["id"]))
-        tasks.log_line(db, tid, f"VM {vm['vmid']} {vm.get('name') or ''} ({i}/{len(todo)}) beginnt")
+        def progress(text="", i=i, vm=vm, began=began, sent=sent):
+            left = forecast.remaining(i - 1, time.time() - began) if forecast else None
+            info = [f"noch ca. {backupstats.about(left)}"] if left is not None else []
+            info += [f"bisher {backuptargets._human(sent)} hochgeladen"] if sent else []
+            db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?",
+                       (f"läuft … VM {i} von {len(todo)}: {vm['vmid']} {vm.get('name') or ''}".strip()
+                        + (f" ({', '.join(info)})" if info else "") + (f" – {text}" if text else ""), p["id"]))
+        progress()
+        tasks.log_line(db, tid, f"VM {vm['vmid']} {vm.get('name') or ''} ({i}/{len(todo)}) beginnt"
+                                + (forecast.vm_text(i - 1) if forecast else ""))
         try:
             client = client_for(vm)
             live_check(db, client, vm)
             proxmox.locate(db, vm, client)
             if p["kind"] == "backup":
-                msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, progress=progress, free=free))
+                msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, progress=progress, free=free,
+                                                                 sizes=sizes))
             else:
                 prefix = f"auto{p['id']}_"
                 existing = {s["name"] for s in client.snapshots(vm["node"], vm["vmid"], vm.get("kind") or "qemu")}
@@ -248,8 +256,16 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
                     client.wait_task(vm["node"], upid, timeout=1800)
                     removed.append(s["name"])
                 msg = f"Snapshot {name}" + (f", {len(removed)} alte entfernt" if removed else "")
-            _record(db, p["id"], vm, True, msg)
-            tasks.log_line(db, tid, f"VM {vm['vmid']}: OK – {msg}")
+            seconds = time.time() - began
+            _record(db, p["id"], vm, True, msg, seconds, sizes)
+            tasks.log_line(db, tid, f"VM {vm['vmid']}: OK nach {backupstats.took(seconds)} – {msg}")
+            done.append({"name": f"{vm['vmid']} {vm.get('name') or ''}".strip(), "seconds": seconds, **sizes})
+            sent += sizes.get("uploaded") or 0
+            if forecast:
+                forecast.done(i - 1, seconds)
+                left = forecast.remaining(i) if i < len(todo) else None
+                if left is not None:
+                    tasks.log_line(db, tid, backupstats.left_text(len(todo) - i, left, sent))
             lines.append(f"✓ {vm['vmid']} {vm.get('name') or ''}: {msg}")
             ok_ids.append(str(vm["vmid"]))
             ok += 1
@@ -258,14 +274,18 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
             lines.append(f"– {vm['vmid']} {vm.get('name') or ''}: übersprungen ({e})")
             skipped.append(str(vm["vmid"]))
         except (proxmox.ProxmoxError, OSError, ValueError) as e:
-            _record(db, p["id"], vm, False, str(e))
+            _record(db, p["id"], vm, False, str(e), time.time() - began, sizes)
             tasks.log_line(db, tid, f"VM {vm['vmid']}: FEHLER – {e}")
             lines.append(f"✕ {vm['vmid']} {vm.get('name') or ''}: {str(e).splitlines()[0][:300]}")
             failed.append(lines[-1])
             bad += 1
-        done_w += weights[i - 1]
+    if forecast and done:
+        seconds = time.time() - loop_start
+        for line in backupstats.summary(done, seconds, forecast):
+            tasks.log_line(db, tid, line)
+        numbers.append(backupstats.short(done, seconds))
     result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") \
-        + (f", {len(skipped)} übersprungen" if skipped else "") + f" ({datetime.now():%d.%m. %H:%M})" \
+        + (f", {len(skipped)} übersprungen" if skipped else "") + "".join(f" – {n}" for n in numbers) + f" ({datetime.now():%d.%m. %H:%M})" \
         if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
@@ -278,24 +298,10 @@ def _run(db: Database, p: dict, client_for, tid: int) -> tuple[int, int]:
         notifier.emit("backup_failed", f"VM-Sicherungsplan „{p['name']}“: {pl_count(bad, 'VM|VMs')} fehlgeschlagen",
                       body + f"\n\nDetails und Protokoll: Jobs → Server-Aufgabe #{tid}")
     elif ok and notifier and p["kind"] == "backup":
-        notifier.emit("backup_ok", f"VM-Sicherungsplan „{p['name']}“: {pl_count(ok, 'VM|VMs')} gesichert", "\n".join(lines))
+        notifier.emit("backup_ok", f"VM-Sicherungsplan „{p['name']}“: {pl_count(ok, 'VM|VMs')} gesichert", "\n".join([*numbers, *lines]))
     db.execute("DELETE FROM vm_policy_runs WHERE ts < ?", (now() - 90 * 86400,))
     db.execute("DELETE FROM vm_backup_now WHERE started_at < ?", (now() - 90 * 86400,))
     return ok, bad
-
-
-def _gib(b: int) -> str:
-    return f"{b / 1024 ** 3:.0f} GiB"
-
-
-def eta_text(elapsed: float, done: int, total: int) -> str:
-    """Restzeit aus der bisherigen Dauer und dem erledigten Anteil (nach Plattengröße) – „1 h 10 min“, „25 min“.
-    Leer, solange noch keine VM fertig ist oder alles erledigt ist."""
-    if done <= 0 or total <= done or elapsed < 30:
-        return ""
-    rest = elapsed / done * (total - done)
-    minutes = max(1, round(rest / 60))
-    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
 
 
 def progress_percent(text) -> int | None:
@@ -342,12 +348,12 @@ def _box_hint(t: dict) -> str:
 
 
 def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, progress=None,
-            free: dict | None = None) -> list[str]:
+            free: dict | None = None, sizes: dict | None = None) -> list[str]:
     """Eine VM an Ziel 1 und optional den zweiten Ort sichern. Jedes Ziel kann ein Proxmox-Storage oder ein externes
     Ziel sein (S3, SFTP, FTP, Borg, Restic, Rclone – über die Zwischenablage). one_off: einmalige Sicherung, auf
     Proxmox-Storages wird dabei nichts aufgeräumt. ``free``: in diesem Lauf gemessener freier Platz je Ziel – ist
     eins voll, werden die übrigen VMs dafür gar nicht erst gesichert. Vor jeder Sicherung wird der Platz geprüft,
-    danach die Zwischenablage geleert (staging.py)."""
+    danach die Zwischenablage geleert (staging.py). ``sizes``: hier landen die hochgeladenen Mengen."""
     free = free if free is not None else {}
     t1, t2 = backuptargets.get(db, p.get("target1_id")), backuptargets.get(db, p.get("target2_id"))
     if not t1:
@@ -426,6 +432,8 @@ def _backup(db: Database, client, vm: dict, p: dict, one_off: bool = False, prog
             raise ValueError(f"{t['name']}: {err or 'Upload fehlgeschlagen'}"
                              + (f" – Ziel voll (frei {staging.human(free[t['id']])})" if full else "")
                              + (_box_hint(t) if full or "Ziel voll" in err else "") + (f"\n\n{failed}" if failed else ""))
+        if sizes is not None:
+            backupstats.add(sizes, log)
         stats = backuptargets.upload_stats(log)       # nur Änderungen bzw. ganze Sicherung, mit Menge
         return f"{t['name']} (letzte {t['cfg']['keep']}" + (f"; {stats}" if stats else "") + ")"
 

@@ -17,6 +17,20 @@
   <div class="kpi {{ 'warn' if s.no_inventory_no else 'zero' }}"><div class="kpi-ico" aria-hidden="true">📋</div><div class="kpi-text"><div class="kpi-n">{{ s.no_inventory_no }}</div><div class="kpi-l">ohne Inventarnummer</div></div></div>
 </div>
 
+{% if dist %}
+<div class="cols inv-dist">
+  {% for d in dist %}<section class="panel">
+    <div class="toolbar"><h2 class="m-0">{{ d.title }}</h2>{% if d.distinct > 1 %}<span class="muted fs-13">{{ d.distinct }} verschiedene</span>{% endif %}</div>
+    {% for r in d.rows %}
+    {% if r.q %}<a class="dist-item" href="?role={{ role }}&amp;os={{ os_f }}&amp;q={{ r.q|urlencode }}" title="nur diese anzeigen">{% else %}<div class="dist-item">{% endif %}
+      <span class="dist-l">{{ r.label }}</span><span class="dist-n"><strong>{{ r.n }}</strong> <span class="muted">{{ r.pct }} %</span></span>
+      <span class="meter"><i style="width:{{ r.pct }}%"></i></span>
+    {% if r.q %}</a>{% else %}</div>{% endif %}
+    {% endfor %}
+  </section>{% endfor %}
+</div>
+{% endif %}
+
 <div class="filterbar">
   <nav class="seg" aria-label="Rolle">{% for k, v in INV_ROLES.items() %}<a href="{{ qs(r=k) }}" class="{{ 'on' if role == k }}">{{ v if k else 'alle Rollen' }}</a>{% endfor %}</nav>
   <nav class="seg" aria-label="Betriebssystem">{% for k, v in OSES.items() %}<a href="{{ qs(o=k) }}" class="{{ 'on' if os_f == k }}">{{ v if k else 'alle Systeme' }}</a>{% endfor %}</nav>
@@ -36,20 +50,11 @@
       <td>{{ r.location or '–' }}{% if r.contact or r.team %}<div class="sub">{{ r.contact }}{% if r.contact and r.team %} · {% endif %}{% if r.team %}Team {{ r.team }}{% endif %}</div>{% endif %}</td>
       <td><span class="mono">{{ r.inventory_no or '–' }}</span><div class="sub">{% if r.warranty_until %}Garantie <span class="badge {{ 'crit' if r.warranty_days is not none and r.warranty_days < 0 else 'warn' if r.warranty_days is not none and r.warranty_days <= 90 else '' }}">{{ r.warranty_until }}</span>{% else %}keine Garantie hinterlegt{% endif %}</div></td>
       <td class="nowrap">{{ r.last_seen[:10] }}<div class="sub">{{ r.status }}</div></td>
-      <td>{% if can('operator') %}<button type="button" class="iconbtn small" data-asset="{{ {'id': r.id, 'hostname': r.hostname, 'inventory_no': r.inventory_no, 'purchase_date': r.purchase_date, 'warranty_until': r.warranty_until, 'location': r.location, 'contact': r.own_contact, 'team_contact': '' if r.own_contact else r.contact}|tojson|forceescape }}" title="Inventarnummer, Anschaffung, Garantie, Standort, Ansprechpartner bearbeiten" aria-label="{{ r.hostname }} bearbeiten">✎</button>{% endif %}</td>
+      <td>{% if can('operator') %}<button type="button" class="iconbtn small" data-asset="{{ {'id': r.id, 'hostname': r.hostname, 'inventory_no': r.inventory_no, 'purchase_date': r.purchase_date, 'warranty_until': r.warranty_until, 'location': r.location, 'contact': r.own_contact, 'team': r.team_id or '', 'auto_team': '' if r.team_via in ('', 'direkt') else r.team ~ ' (' ~ r.team_via ~ ')', 'team_contact': '' if r.own_contact else r.contact}|tojson|forceescape }}" title="Inventarnummer, Anschaffung, Garantie, Standort, Team, Ansprechpartner bearbeiten" aria-label="{{ r.hostname }} bearbeiten">✎</button>{% endif %}</td>
     </tr>{% else %}<tr><td colspan="8" class="muted">Keine Rechner.</td></tr>{% endfor %}
   </table>
   </div>
 </div>
-
-<details class="fold"><summary>Verteilung <span class="muted">Betriebssysteme, häufigste Modelle</span></summary><div class="fold-body">
-  <div class="cols">
-    <div><h2 class="section-title mt-0">Betriebssysteme</h2>
-      <table>{% for k, n in s.by_os %}<tr><td>{{ k }}</td><td class="num">{{ n }}</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table></div>
-    <div><h2 class="section-title mt-0">Modelle (häufigste)</h2>
-      <table>{% for k, n in s.by_model %}<tr><td>{{ k }}</td><td class="num">{{ n }}</td></tr>{% else %}<tr><td class="muted">–</td></tr>{% endfor %}</table></div>
-  </div>
-</div></details>
 
 {% if can('admin') %}
 <dialog class="drawer wide" id="dlg-import" aria-labelledby="dlg-import-t">
@@ -75,6 +80,7 @@ pc-0815;INV-2024-017;01.03.2024;01.03.2027;Berlin, Raum 2.14</pre>
     <label class="field">Garantie bis<input name="warranty_until" type="date"></label>
   </div>
   <label class="field">Standort<input name="location" placeholder="z. B. Berlin, Raum 2.14"></label>
+  <label class="field">Team<select name="team"><option value="">–</option>{% for t in all_teams %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select><span class="help" data-auto-team></span></label>
   <label class="field">Ansprechpartner<input name="contact" placeholder="z. B. Anna Muster"><span class="help">Leer = Ansprechpartner des Teams.</span></label>
 {% endcall %}
 <script>
@@ -83,7 +89,8 @@ document.addEventListener('click', function (e) {     // ✎ in der Tabelle: Pan
   var d = JSON.parse(b.getAttribute('data-asset')), dlg = document.getElementById('dlg-asset'), f = dlg.querySelector('form');
   f.action = '/inventory/' + d.id + '/asset';
   dlg.querySelector('.drawer-head .sub').textContent = d.hostname;
-  ['inventory_no', 'purchase_date', 'warranty_until', 'location', 'contact'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
+  ['inventory_no', 'purchase_date', 'warranty_until', 'location', 'contact', 'team'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
+  dlg.querySelector('[data-auto-team]').textContent = d.auto_team ? 'Ohne Auswahl gilt: ' + d.auto_team : '';
   f.elements.contact.placeholder = d.team_contact || 'z. B. Anna Muster';
   dlg.showModal(); f.elements.inventory_no.focus();
 });

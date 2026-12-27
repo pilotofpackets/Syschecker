@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**460 Endpunkte.**
+**465 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -48,7 +48,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
-| GET | `/api/v1/git-projects` | viewer | Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, error, unknown), laufendem Job (busy: job_id, type, status, label; sonst null) und Zählern. |
+| GET | `/api/v1/git-projects` | viewer | Alle Git-Projekte aller Hosts mit Stand (state: current, behind, ahead, dirty, detached = kein Branch ausgecheckt, error, unknown), laufendem Job (busy: job_id, type, status, label; sonst null) und Zählern. |
 | POST | `/api/v1/git-projects/bulk` | operator | Massenaktion: {"ids": [1, 2], "action": "pull" / "run-script" / "check"}. pull = git pull und Startskript wie eingestellt; run-script = nur Startskript auf dem aktuellen Stand (holt nichts). Projekte mit laufendem Git-Jo |
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Projekt nicht mehr verwalten – auf dem Host bleibt alles unverändert. Gehört es zu einem gemeinsamen Projekt, fällt nur diese Maschine heraus. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
@@ -75,7 +75,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/accounts` | viewer | Benutzerkonten mit SSH-Keys und der letzte Auftrag zur SSH-Passwort-Anmeldung. |
 | POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Soll-Zustand anwenden: what = packages (fehlende installieren) / users / network. |
 | GET | `/api/v1/hosts/{host_id}/apps/outdated` | viewer | Veraltete Programme eines Rechners (installiert, verfügbar, Quelle winget/homebrew, riskant ja/nein). |
-| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Inventarnummer, Anschaffung, Garantie bis (JJJJ-MM-TT), Standort, Ansprechpartner setzen. |
+| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Inventarnummer, Anschaffung, Garantie bis (JJJJ-MM-TT), Standort, Ansprechpartner und Team (team: Name oder ID, leer = keins) setzen; weggelassene Felder bleiben unverändert. |
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Grundcheck eines Hosts: Punktzahl und Ergebnis je Prüfung (excepted = Begründung der Ausnahme). |
 | POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | operator | Ausnahme für eine Prüfung eintragen (Begründung Pflicht) – zählt dann nicht mehr in die Punktzahl. |
 | DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | operator | Baseline Exception Remove |
@@ -110,7 +110,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/network` | viewer | Netzwerkkarten, IP-Adressen, offene Ports, SSH-Zugang und Zusatzkarten laut Bauplan. |
 | POST | `/api/v1/hosts/{host_id}/nics` | operator | Netzwerkkarte nachträglich: bei Proxmox-VMs per Hotplug an die VM hängen, dann im System per Agent einrichten und im Bauplan vermerken. |
 | POST | `/api/v1/hosts/{host_id}/nics/remove` | operator | Zusatzkarte entfernen (MAC oder Name im System); bei Proxmox-VMs auch von der VM. Nie die Hauptkarte. |
-| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen. `effective_contact` = eigener Ansprechpartner, sonst der des Teams. |
+| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe oder Regel), Kontakt, Standort, Notizen. `effective_contact` = eigener Ansprechpartner, sonst der des Teams. |
 | PUT | `/api/v1/hosts/{host_id}/owner` | operator | Team, Ansprechpartner, Standort und Notizen des Hosts setzen (ersetzt alle vier Felder). |
 | GET | `/api/v1/hosts/{host_id}/packages` | viewer | Get Host Packages |
 | POST | `/api/v1/hosts/{host_id}/remind` | operator | iPhone/iPad (Gerätemodus der App): Erinnerung per Apple Push an das Gerät – ohne Inhalt („Für dieses Gerät gibt es offene Punkte“); was zu tun ist, zeigt die App. 409, wenn das Gerät kein Push-Token gemeldet hat oder App |
@@ -197,7 +197,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | DELETE | `/api/v1/groups/{gid}/maintenance` | operator | Group Maintenance Stop |
 | POST | `/api/v1/groups/{gid}/maintenance` | operator | Wartungsmodus für alle Hosts der Gruppe, die der Benutzer steuern darf. |
 | PUT | `/api/v1/groups/{gid}/team` | admin | Verantwortliches Team der Gruppe (gilt für alle Hosts der Gruppe ohne eigenes Team). |
-| GET | `/api/v1/teams` | viewer | Teams mit ihren Hosts (direkt oder über eine Gruppe) und die Hosts ohne Team. |
+| GET | `/api/v1/teams` | viewer | Teams mit ihren Hosts (direkt, über eine Gruppe oder eine Regel) und die Hosts ohne Team. |
 | POST | `/api/v1/teams` | admin | Team anlegen: Mitglieder (syschecker-Benutzer), weitere E-Mail-Adressen und Webhooks (Slack, Microsoft Teams, JSON). recipients in der Antwort = tatsächliche E-Mail-Empfänger. |
 | DELETE | `/api/v1/teams/{tid}` | admin | Team löschen; Hosts und Gruppen verlieren die Zuordnung. |
 | GET | `/api/v1/teams/{tid}` | viewer | Team per ID oder Name. |
@@ -354,7 +354,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |
 | PUT | `/api/v1/vm-policies/{pid}` | admin | Policy Update |
 | POST | `/api/v1/vm-policies/{pid}/run` | operator | Plan jetzt im Hintergrund ausführen; Ergebnis unter GET /vm-policies/{id}/runs. |
-| GET | `/api/v1/vm-policies/{pid}/runs` | viewer | Policy Runs |
+| GET | `/api/v1/vm-policies/{pid}/runs` | viewer | Letzte Läufe je VM, neueste zuerst: ok, Ergebnis, duration (Sekunden), uploaded und total (Byte bei externen Zielen: hochgeladen bzw. Größe der Sicherung; null = unbekannt). |
 
 ## Bereitstellung (PXE, Tokens, Freigabe)
 
@@ -550,6 +550,11 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/tasks/{task_id}` | viewer | Eine Server-Aufgabe mit Ablauf-Protokoll: ``output`` als Text (Uhrzeiten in der Zeitzone des Kontos) und ``lines`` je Zeile ``{ts, text, level}`` (ts = Unix-Zeit oder null, level = error / warning / info) – für eine eige |
 | POST | `/api/v1/tasks/{task_id}/cancel` | operator | Laufende Server-Aufgabe abbrechen – Sicherungspläne, „Jetzt sichern“, Snapshot-Pläne, Wiederherstellungstests. Eine laufende Proxmox-Sicherung (vzdump) wird gestoppt; Snapshot und Zurückspielen laufen zu Ende, danach hör |
 | POST | `/api/v1/tasks/{task_id}/resolve` | operator | Fehlgeschlagene Server-Aufgabe als erledigt markieren (``resolved_by`` = wer). 409, wenn nicht fehlgeschlagen oder schon erledigt. |
+| GET | `/api/v1/team-rules` | viewer | Automatische Zuordnung in ihrer Reihenfolge: Für Maschinen ohne eigenes Team und ohne Gruppe mit Team gilt die erste passende Regel. Innerhalb eines Merkmals reicht ein Treffer, mehrere Merkmale müssen alle zutreffen. |
+| POST | `/api/v1/team-rules` | admin | Regel anlegen (kommt ans Ende), z. B. Standard-Team für Clients: {"team": "IT-Support", "roles": ["client"]}. |
+| PUT | `/api/v1/team-rules/order` | admin | Reihenfolge setzen: {"ids": [3, 1, 2]}; nicht genannte Regeln bleiben dahinter. |
+| DELETE | `/api/v1/team-rules/{rid}` | admin | Team Rule Delete |
+| PUT | `/api/v1/team-rules/{rid}` | admin | Team Rule Update |
 | GET | `/api/v1/update-guards` | viewer | Geprüfte Docker-/Git-Updates (neueste zuerst): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, dazu Snapshot, Prüfungen, Job-IDs (Update, Prüfung, Prüfung nach dem Zurücks |
 | POST | `/api/v1/updater/backup` | angemeldet | Für den Updater: vor dem Update die Datenbank sichern (wie Verwaltung → Sicherung). |
 | GET | `/api/v1/updater/poll` | angemeldet | Für den Updater: ist ein Update angefordert? -> {"update": "0.14.0" / null, "current": "0.13.0"} (mit ``signers``, wenn Release-Schlüssel hinterlegt sind) |

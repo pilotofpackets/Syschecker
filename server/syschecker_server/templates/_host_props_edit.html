@@ -1,0 +1,25 @@
+{# Fenster „Zuordnung“ und „Verantwortlich“ zu _host_props.html #}
+{% if can_assign %}
+{% call m.drawer('dlg-assign', 'Zuordnung', host.hostname, '/hosts/' ~ host.id ~ '/meta') %}
+  {% if has_profile and not host.pve_node %}
+  <label class="dfield"><span class="dlabel">Profil (Soll-Zustand)</span>
+    <select name="profile"><option value="">– keins –</option>{% for p in profiles %}<option {{ 'selected' if p.name == host.profile }}>{{ p.name }}</option>{% endfor %}</select></label>
+  {% else %}<input type="hidden" name="profile" value="{{ host.profile or '' }}">{% endif %}
+  <div class="dfield"><span class="dlabel">Tags</span>
+    {{ m.replist('as-tags', 'tags', (host.tags or '').split(',')|map('trim')|select|list, 'z. B. web, produktion', '+ Tag hinzufügen') }}</div>
+  {% if may_group and all_groups %}
+  <div class="dfield"><span class="dlabel">Feste Gruppen</span><input type="hidden" name="groups_sent" value="1">
+    {{ m.chips('groups', all_groups|map(attribute='name')|list, all_groups|selectattr('fixed')|map(attribute='name')|list) }}
+    <span class="help">Gruppen, in die der Host über Regeln (Tag, Paket, Name …) fällt, bleiben davon unberührt. <a class="btn small secondary" href="/groups?edit=new">Neue Gruppe</a></span></div>
+  {% endif %}
+{% endcall %}
+
+{% call m.drawer('dlg-owner', 'Verantwortlich', host.hostname, '/hosts/' ~ host.id ~ '/owner') %}
+  <label class="dfield"><span class="dlabel">Team</span>
+    <select name="team" data-contact-into="ow_contact"><option value="" data-contact="{{ owner_team.contact if owner_team and owner_team.via != 'direkt' else '' }}">{{ '– (automatisch: ' ~ owner_team.name ~ ')' if owner_team and owner_team.via != 'direkt' else '–' }}</option>{% for t in all_teams %}<option value="{{ t.id }}" data-contact="{{ t.contact }}" {{ 'selected' if host.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+    {% if not all_teams %}<span class="help">Teams anlegen: <a class="ref" href="/teams">Maschinen → Teams</a></span>{% endif %}</label>
+  <label class="dfield"><span class="dlabel">Ansprechpartner</span><input id="ow_contact" name="contact" value="{{ host.contact or '' }}" placeholder="Max Muster, Tel. 123"><span class="help">Leer = Ansprechpartner des Teams.</span></label>
+  <label class="dfield"><span class="dlabel">Standort</span><input name="location" value="{{ host.location or '' }}" placeholder="RZ1, Rack 4, HE 12"></label>
+  <label class="dfield"><span class="dlabel">Notiz</span><textarea name="notes" rows="3">{{ host.notes or '' }}</textarea></label>
+{% endcall %}
+{% endif %}

@@ -993,6 +993,20 @@ _UNIT_RE = "|".join(_UNITS)
 _NEW_RE = re.compile(rf"^neu übertragen ([\d.]+) ({_UNIT_RE}) von ([\d.]+) ({_UNIT_RE})\b")
 
 
+_FULL_RE = re.compile(r"^ganze Sicherung übertragen \(([\d.,]+) ?([KMGT]?)i?B?\)")        # du -h: „4.5G“, „512M“
+
+
+def upload_numbers(log_lines: list[str]) -> tuple[int | None, int | None]:
+    """(hochgeladen, Größe der Sicherung) in Byte aus der Hook-Zeile „syschecker-stats: …“, sonst (None, None)."""
+    text = next((m.group(1).strip() for m in map(STATS_RE.search, reversed(log_lines or [])) if m), "")
+    if m := _NEW_RE.match(text):
+        return round(float(m.group(1)) * _UNITS[m.group(2)]), round(float(m.group(3)) * _UNITS[m.group(4)])
+    if m := _FULL_RE.match(text):
+        size = round(float(m.group(1).replace(",", ".")) * 1024 ** " KMGT".index(m.group(2) or " "))
+        return size, size
+    return None, None
+
+
 def _human(n: float) -> str:
     for unit in ("B", "KiB", "MiB", "GiB"):
         if abs(n) < 1024:

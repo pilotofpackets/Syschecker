@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**460 endpoints.**
+**465 endpoints.**
 
 ## Agents and setup
 
@@ -48,7 +48,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/git-projects` | viewer | All Git projects on all hosts with status (state: current, behind, ahead, dirty, error, unknown), running job (busy: job_id, type, status, label; otherwise null) and counters. |
+| GET | `/api/v1/git-projects` | viewer | All Git projects of all hosts with their state (state: current, behind, ahead, dirty, detached = no branch checked out, error, unknown), running job (busy: job_id, type, status, label; otherwise null) and counters. |
 | POST | `/api/v1/git-projects/bulk` | operator | Bulk action: {"ids": [1, 2], "action": "pull" / "run-script" / "check"}. pull = git pull and start script as configured; run-script = start script only on the current commit (fetches nothing). Projects with a running Git |
 | DELETE | `/api/v1/git-projects/{pid}` | admin | Stop managing the project – nothing changes on the host. If it belongs to a shared project, only this machine drops out. |
 | GET | `/api/v1/git-projects/{pid}` | viewer | Project Get |
@@ -75,7 +75,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/hosts/{host_id}/accounts` | viewer | User accounts with SSH keys and the last request for SSH password login. |
 | POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Apply the desired state: what = packages (install missing ones) / users / network. |
 | GET | `/api/v1/hosts/{host_id}/apps/outdated` | viewer | Outdated programs of a computer (installed, available, source winget/homebrew, risky yes/no). |
-| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Set inventory number, purchase, warranty until (YYYY-MM-DD), location, contact. |
+| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Set inventory number, purchase date, warranty until (YYYY-MM-DD), location, contact and team (team: name or ID, empty = none); omitted fields stay unchanged. |
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Baseline check of a host: score and result per check (excepted = reason for the exception). |
 | POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | operator | Add an exception for a check (reason required) – it then no longer counts toward the score. |
 | DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | operator | Baseline Exception Remove |
@@ -110,7 +110,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/hosts/{host_id}/network` | viewer | Network adapters, IP addresses, open ports, SSH access and additional adapters according to the blueprint. |
 | POST | `/api/v1/hosts/{host_id}/nics` | operator | Add a network adapter afterwards: for Proxmox VMs attach it to the VM via hotplug, then set it up in the system via the agent and record it in the blueprint. |
 | POST | `/api/v1/hosts/{host_id}/nics/remove` | operator | Remove an additional adapter (MAC or name in the system); for Proxmox VMs also from the VM. Never the main adapter. |
-| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Ownership: directly assigned team, effective team (possibly via a group), contact, location, notes. `effective_contact` = own contact, otherwise that of the team. |
+| GET | `/api/v1/hosts/{host_id}/owner` | viewer | Ownership: directly assigned team, effective team (possibly via group or rule), contact, location, notes. `effective_contact` = own contact, otherwise that of the team. |
 | PUT | `/api/v1/hosts/{host_id}/owner` | operator | Set team, contact, location and notes of the host (replaces all four fields). |
 | GET | `/api/v1/hosts/{host_id}/packages` | viewer | Get Host Packages |
 | POST | `/api/v1/hosts/{host_id}/remind` | operator | iPhone/iPad (device mode of the app): reminder via Apple Push to the device – without content (“There are open items for this device”); the app shows what to do. 409 if the device has not reported a push token or Apple P |
@@ -197,7 +197,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/groups/{gid}/maintenance` | operator | Group Maintenance Stop |
 | POST | `/api/v1/groups/{gid}/maintenance` | operator | Maintenance mode for all hosts of the group that the user may control. |
 | PUT | `/api/v1/groups/{gid}/team` | admin | Responsible team of the group (applies to all hosts of the group without their own team). |
-| GET | `/api/v1/teams` | viewer | Teams with their hosts (directly or via a group) and the hosts without a team. |
+| GET | `/api/v1/teams` | viewer | Teams with their hosts (directly, via a group or a rule) and the hosts without a team. |
 | POST | `/api/v1/teams` | admin | Create a team: members (syschecker users), additional email addresses and webhooks (Slack, Microsoft Teams, JSON). recipients in the response = actual email recipients. |
 | DELETE | `/api/v1/teams/{tid}` | admin | Delete a team; hosts and groups lose the assignment. |
 | GET | `/api/v1/teams/{tid}` | viewer | Team by ID or name. |
@@ -354,7 +354,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/vm-policies/{pid}` | admin | Policy Delete |
 | PUT | `/api/v1/vm-policies/{pid}` | admin | Policy update |
 | POST | `/api/v1/vm-policies/{pid}/run` | operator | Run the plan now in the background; result under GET /vm-policies/{id}/runs. |
-| GET | `/api/v1/vm-policies/{pid}/runs` | viewer | Policy Runs |
+| GET | `/api/v1/vm-policies/{pid}/runs` | viewer | Last runs per VM, newest first: ok, result, duration (seconds), uploaded and total (bytes for external targets: uploaded and size of the backup; null = unknown). |
 
 ## Provisioning (PXE, tokens, approval)
 
@@ -550,6 +550,11 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/tasks/{task_id}` | viewer | A server task with its log: ``output`` as text (times in the account's time zone) and ``lines`` per line ``{ts, text, level}`` (ts = Unix time or null, level = error / warning / info) – for a display of your own. ``param |
 | POST | `/api/v1/tasks/{task_id}/cancel` | operator | Cancel a running server task – backup plans, "Back up now", snapshot plans, restore tests. A running Proxmox backup (vzdump) is stopped; snapshots and restores finish, then the task stops. 409 if it is not (or no longer) |
 | POST | `/api/v1/tasks/{task_id}/resolve` | operator | Mark a failed server task as done (``resolved_by`` = who). 409 if not failed or already done. |
+| GET | `/api/v1/team-rules` | viewer | Automatic assignment in its order: for machines without their own team and without a group with a team, the first matching rule applies. Within one criterion a single match is enough; several criteria must all match. |
+| POST | `/api/v1/team-rules` | admin | Create a rule (added at the end), e.g. default team for clients: {"team": "IT-Support", "roles": ["client"]}. |
+| PUT | `/api/v1/team-rules/order` | admin | Set the order: {"ids": [3, 1, 2]}; rules not listed stay behind them. |
+| DELETE | `/api/v1/team-rules/{rid}` | admin | Team Rule Delete |
+| PUT | `/api/v1/team-rules/{rid}` | admin | Team Rule update |
 | GET | `/api/v1/update-guards` | viewer | Checked Docker/Git updates (newest first): state = snapshot / update / verify / rollback / recheck / ok / rolled_back / failed / cancelled, plus snapshot, checks, job IDs (update, check, check after rollback), message an |
 | POST | `/api/v1/updater/backup` | signed in | For the updater: back up the database before the update (like Administration → Backup). |
 | GET | `/api/v1/updater/poll` | signed in | For the updater: has an update been requested? -> {"update": "0.14.0" / null, "current": "0.13.0"} (with ``signers`` if release keys are stored) |

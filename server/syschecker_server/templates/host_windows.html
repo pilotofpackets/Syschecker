@@ -63,6 +63,10 @@
     </div>
   </div>
 
+  <div class="panel" id="eigenschaften"><div class="props">
+    {% include "_host_props.html" %}
+  </div></div>
+  {% include "_host_props_edit.html" %}
 {% elif tab == 'security' %}
   {% if baseline_result %}{% include "_baseline_panel.html" %}{% else %}<div class="panel"><p class="muted">Noch kein Bericht vom Agent.</p></div>{% endif %}
   <div class="panel">

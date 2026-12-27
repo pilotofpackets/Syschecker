@@ -7,7 +7,25 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Sicherungspläne mit Zahlen:** Das Protokoll nennt vorab die voraussichtliche Dauer und Upload-Menge, je VM die Dauer
+  und die Restzeit und am Ende die Bilanz (Dauer, hochgeladen, Größe, die drei längsten VMs). Kurz auch am Plan, in der
+  Jobliste, unter *Letzte Läufe* und in der Meldung.
+- **Teams automatisch zuordnen** (*Maschinen → Teams → Neue Regel*): z. B. ein Standard-Team für alle Clients oder nach
+  System, Name (regulärer Ausdruck), Tag und Netz – mit Vorschau, in fester Reihenfolge und auch für neue Maschinen.
+  API: `/api/v1/team-rules`.
+- **Team, Ansprechpartner, Standort, Notiz, Tags und Gruppen für jede Maschine:** jetzt auch bei macOS, Windows,
+  iPhone/iPad und Proxmox-Nodes. Das Team lässt sich auch im Inventar eintragen.
+
+### Behoben
+- **Inventar zeigte bei Macs die doppelte Plattengröße**, wenn mehrere APFS-Volumes eingehängt sind: Sie teilen sich eine
+  Platte und melden alle deren volle Größe. Angesteckte Datenträger zählen nicht mehr mit.
+- **Git-Projekte: „aktuell“ ohne Branch.** Ist ein Tag oder einzelner Commit ausgecheckt, steht dort jetzt „fester Stand,
+  kein Branch“ mit Erklärung – auch beim Verzeichnis von syschecker selbst, das der Updater auf das Release stellt.
+
 ### Geändert
+- **Inventar:** Die Verteilung nach Betriebssystem und Gerät steht oben in zwei Karten mit Anteilen; ein Klick filtert
+  die Liste. Virtuelle Maschinen zählen dabei als eine Zeile.
 - **Keine Textlinks mehr in der Oberfläche:** Anleitungen und Aktionen sind Knöpfe, Verweise mitten im Satz
   („Maschinen → Teams“) kleine Knöpfe in Zeilenhöhe. Ein Test prüft das jetzt für jede Vorlage.
 

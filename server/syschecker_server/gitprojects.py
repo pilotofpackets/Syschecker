@@ -49,8 +49,11 @@ def _decorate(p: dict) -> dict:
     p["commit_url"] = f"https://{w.group(1) or w.group(2)}/{w.group(3)}/commit/" if w else ""
     p["state"] = ("uncloned" if p.get("clone_url") and not st.get("head") else
                   "unknown" if not p["checked_at"] else "error" if st.get("fetch_error")
-                  else "dirty" if st.get("dirty") else "behind" if st.get("behind")
+                  else "dirty" if st.get("dirty") else "detached" if st.get("branch") == "HEAD" else "behind" if st.get("behind")
                   else "ahead" if st.get("ahead") else "current")
+    # syschecker selbst: Der Updater holt den signierten Release-Stand (Tag) – dort ist nie ein Branch ausgecheckt
+    p["is_syschecker"] = bool(re.search(r"[/:](syschecker|system-checker)(\.git)?/?$",
+                                        st.get("remote") or p.get("clone_url") or "", re.I))
     return p
 
 
@@ -724,7 +727,7 @@ def found(db: Database, host_id: str) -> dict:
 
 STATE_LABELS = {"current": ("aktuell", "ok"), "behind": ("neuer Stand verfügbar", "warn"),
                 "ahead": ("lokal voraus", "warn"), "dirty": ("lokale Änderungen", "warn"),
-                "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")}
+                "detached": ("fester Stand, kein Branch", ""), "error": ("Abgleich fehlgeschlagen", "crit"), "unknown": ("noch nicht geprüft", "")}
 
 
 def last_job(db: Database, p: dict) -> dict | None:
@@ -739,5 +742,6 @@ def overview(db: Database, flt: str = "") -> dict:
     if flt:
         items = [p for p in items if p["state"] == flt]
     return {"projects": items, "flt": flt, "counts": {s: sum(1 for p in all_items if p["state"] == s)
-                                          for s in ("current", "behind", "ahead", "dirty", "error", "unknown", "uncloned")},
+                                          for s in ("current", "behind", "ahead", "dirty", "detached", "error", "unknown",
+                                                    "uncloned")},
             "checked": int(time.time())}

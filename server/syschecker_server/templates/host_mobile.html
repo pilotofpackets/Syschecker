@@ -34,6 +34,10 @@
     <p class="muted fs-13" style="margin-bottom:0">Gemeldet werden nur Modell, iOS-Version, Code-Sperre ja/nein, Face ID/Touch ID und Akku – kein Standort, keine Apps, keine Inhalte. Zuverlässig täglich: in der App unter „Täglich melden“ die Kurzbefehl-Automation einrichten.</p>
   </div>
 </div>
+<div class="panel" id="eigenschaften"><div class="props">
+  {% include "_host_props.html" %}
+</div></div>
+{% include "_host_props_edit.html" %}
 {% if can('admin') %}<div class="panel">
   <form method="post" action="/hosts/{{ host.id }}/delete" class="form-row" data-confirm="{{ host.hostname }} aus syschecker entfernen? Die App auf dem Gerät meldet sich danach nicht mehr an.">
     <label>Zur Bestätigung den Namen eingeben<input name="confirm_name" autocomplete="off" placeholder="{{ host.hostname }}"></label>

@@ -1,4 +1,7 @@
 [
+ "git checkout {0}",
+ "^ganze Sicherung übertragen \\(([\\d.,]+) ?([KMGT]?)i?B?\\)",
+ "([\\d.]+) ({0}) von ([\\d.]+) ({1})",
  "-> total, free, src (leer = das Ziel verrät es nicht, z. B. S3)",
  "Could not get lock",
  "Ergebnis nicht angekommen",

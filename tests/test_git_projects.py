@@ -618,3 +618,23 @@ def test_agent_retries_git_on_connection_errors(git_repo, monkeypatch):
     assert calls[-1] == {}
     got = subprocess.run(["git", "-C", path, "config", "--get", "core.sshCommand"], capture_output=True, text=True)
     assert got.stdout.strip() == agent._ssh_command(key)
+
+
+def test_detached_head_is_not_current(api, client, app, web):
+    """Tag oder einzelner Commit ausgecheckt: nicht „aktuell“, sondern erklärt – syschecker selbst mit eigenem Hinweis."""
+    import json
+    hid, _ = host(app)
+    st = {"branch": "HEAD", "upstream": "", "behind": 0, "ahead": 0, "remote": "git@github.com:firma/shop.git",
+          "head": {"sha": "a" * 40, "subject": "Release 1.2", "time": 1, "author": "x"}}
+    pid = app.state.db.execute(
+        "INSERT INTO git_projects(host_id, name, path, branch, status_json, checked_at, created_at) "
+        "VALUES(?, 'Shop', '/srv/shop', 'main', ?, 1, 1)", (hid, json.dumps(st))).lastrowid
+    data = api.get("/api/v1/git-projects").json()
+    assert data["projects"][0]["state"] == "detached" and data["counts"]["detached"] == 1 and not data["counts"]["current"]
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "fester Stand, kein Branch" in page and "git checkout main" in page and "Jetzt aktualisieren" not in page
+    assert "fester Stand" in web.get("/git?filter=detached").text
+    st["remote"] = "git@github.com:firma/System-Checker.git"
+    app.state.db.execute("UPDATE git_projects SET status_json = ? WHERE id = ?", (json.dumps(st), pid))
+    page = web.get(f"/hosts/{hid}?tab=git").text
+    assert "Das ist syschecker selbst" in page and "git checkout main" not in page

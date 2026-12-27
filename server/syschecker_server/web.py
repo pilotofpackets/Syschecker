@@ -1151,6 +1151,16 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
         ctx["can"] = lambda required: has_role(me.get("role"), required) and required == "viewer"
         ctx["pve_protected"] = True
         ctx["may_refresh"] = has_role(me.get("role"), "operator")
+    # Team, Ansprechpartner, Tags, Gruppen: reine Verwaltungsdaten – auch bei Proxmox-Nodes änderbar
+    may = may_operate(db, me.get("username", ""), host_id)
+    ctx["can_assign"] = may and has_role(me.get("role"), "operator")
+    ctx["may_group"] = may and has_role(me.get("role"), "admin")
+    ctx["has_profile"] = host.get("os_id") not in ("windows", "macos", "ios", "ipados")
+    if tab == "overview" or host.get("os_id") in ("ios", "ipados"):
+        from . import teams
+        ctx["all_teams"] = teams.list_teams(db)
+        ctx["owner_team"] = teams.team_for_host(db, host_id)
+        ctx["owner_contact"], ctx["contact_from_team"] = teams.contact_of(host.get("contact"), ctx["owner_team"])
     ctx["setup"] = drift.setup_phase(db, host_id)
     all_issues = drift.host_issues(db, host, settings.offline_after, int(time.time()), include_acked=True)
     ctx["issues"] = [i for i in all_issues if not i.get("acked")]
@@ -1276,10 +1286,6 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
     if tab == "overview":
         ctx["nics"] = host_nics(host)
         ctx["ssh"] = ssh_access(db, host)
-        from . import teams
-        ctx["all_teams"] = teams.list_teams(db)
-        ctx["owner_team"] = teams.team_for_host(db, host_id)
-        ctx["owner_contact"], ctx["contact_from_team"] = teams.contact_of(host.get("contact"), ctx["owner_team"])
     if tab in ("overview", "baseline") and host.get("last_report"):
         from . import baseline, fixes
         ctx["baseline_result"] = fixes.annotate(db, host, baseline.evaluate(db, host))

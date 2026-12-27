@@ -132,7 +132,7 @@
       <div class="rl-main"><div class="rl-title" style="font-weight:500">{{ r.policy }}</div></div>
       <div class="rl-main rl-mono">{{ r.vm }}</div>
       <div class="rl-main"><div class="rl-sub" title="{{ r.message }}">{{ r.message }}</div></div>
-      <div class="ev-time" title="{{ r.ts|dt }}">{{ r.ts|ago }}</div>
+      <div class="rl-main" style="text-align:right"><div class="ev-time" title="{{ r.ts|dt }}">{{ r.ts|ago }}</div>{% if r.duration is not none %}<div class="rl-sub">{{ r.duration|took }}</div>{% endif %}</div>
     </div>
   {% else %}<div class="rl-empty">Noch keine Läufe. Ein Plan meldet hier je VM, ob die Sicherung geklappt hat – auch „▶ Jetzt“ und „Jetzt sichern“ auf der VM-Seite.</div>{% endfor %}
   </div>

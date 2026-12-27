@@ -70,7 +70,9 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
   warranty, location – CSV/JSON export and CSV import. [inventar.md](../inventar.md) *(German)*
 - **Global search** by host, IP, MAC, package, account, container, service.
 - **Host groups** by services, packages, tags, profiles, categories, name patterns or fixed; **teams** with owners,
-  contact person and location per host; the contact of a team applies to all its hosts without their own.
+  contact person and location per host, including clients and Proxmox nodes; the contact of a team applies to all its
+  hosts without their own. **Rules** assign teams automatically, e.g. a default team for all clients, or by system, name
+  (regular expression), tag and network. [clients.md](../clients.md#standard-team-für-clients) *(German)*
 - **Discovered devices without an agent** from Active Directory, Windows DHCP, Kea and OPNsense (several instances).
   [clients.md](../clients.md#gefundene-geräte-ad-dhcp) *(German)*
 
@@ -170,7 +172,7 @@ Own area with explanations in plain language. [security.md](security.md)
 [proxmox.md → VM backup](proxmox.md#vm-backup-and-backup-targets)
 
 - **Backup and snapshot plans** per VM, group or environment; "back up now" for single VMs; progress with remaining
-  time.
+  time, duration and upload amount estimated beforehand and measured at the end.
 - **Targets:** Proxmox storages, **PBS**, **S3, SFTP, FTP**, **Restic, Borg, Rclone** (encrypted); set up on the
   nodes with one click; missing tools are installed along the way.
 - **Bandwidth and upload window** per target, **space at the target** with history and warning, need per VM.

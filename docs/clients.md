@@ -35,6 +35,32 @@ Die Agents melden sich nach dem Aufwachen aus dem Ruhezustand und nach dem Verbi
 
 **Unterwegs:** Der Agent braucht den syschecker-Server. Laptops außerhalb des Büros melden sich, sobald das VPN steht. Ohne VPN sammeln sie nichts an; beim nächsten Kontakt kommt der aktuelle Stand.
 
+## Standard-Team für Clients
+
+Unter *Maschinen → Teams* legt **Neue Regel** fest, welche Maschinen automatisch zu einem Team gehören. Für ein
+Standard-Team genügt die Rolle *Clients*; genauer geht es mit:
+
+| Merkmal | Beispiel |
+|---|---|
+| Rolle | Clients |
+| System | Windows, macOS, iPhone/iPad, Linux |
+| Name | regulärer Ausdruck, Groß-/Kleinschreibung egal: `^nb-ber-` (beginnt mit), `-dev$` (endet auf), `^nb-\d{3}$` (genau drei Ziffern) |
+| Tag | `technik` |
+| Netz | `192.0.2.0/24` – zählt mit der Hauptadresse der Maschine |
+
+Innerhalb eines Merkmals reicht ein Treffer, mehrere Merkmale müssen alle zutreffen. Die Vorschau im Formular zeigt sofort,
+wen die Regel trifft. Ausdrücke mit mehr als vier Wiederholungen (`*`, `+`, `?`) oder wiederholten Klammern wie `(a+)+`
+lehnt syschecker ab, weil sie sehr lange rechnen können.
+
+Welches Team gilt, entscheidet sich in dieser Reihenfolge:
+
+1. direkt an der Maschine eingetragen (*Verantwortlich → Bearbeiten*),
+2. über eine Gruppe mit Team,
+3. die erste passende Regel von oben – das Standard-Team gehört deshalb ans Ende.
+
+Nichts davon wird in die Maschine geschrieben: Neue Maschinen und geänderte Regeln gelten sofort. API: `GET`/`POST
+/api/v1/team-rules`, `PUT`/`DELETE /api/v1/team-rules/{id}`, `PUT /api/v1/team-rules/order` mit `{"ids": [2, 1]}`.
+
 ## Server und Clients getrennt steuern
 
 Überall, wo Hosts ausgewählt werden, gibt es zusätzlich die Auswahl **Rolle: Server und Clients / nur Server / nur Clients**:

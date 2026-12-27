@@ -33,7 +33,7 @@ _locks = runlock.Guard("git-roll", ttl=120)
 
 STATES = {"empty": ("keine Maschinen", ""), "setup": ("wird eingerichtet", "warn"), "error": ("Fehler", "crit"),
           "behind": ("neuer Stand verfügbar", "warn"), "dirty": ("lokale Änderungen", "warn"),
-          "mixed": ("unterschiedliche Stände", "warn"), "unknown": ("noch nicht geprüft", ""),
+          "detached": ("kein Branch ausgecheckt", "warn"), "mixed": ("unterschiedliche Stände", "warn"), "unknown": ("noch nicht geprüft", ""),
           "current": ("überall gleich", "ok")}
 
 
@@ -184,6 +184,8 @@ def summary(items: list[dict]) -> dict:
         state = "behind"
     elif "dirty" in states:
         state = "dirty"
+    elif "detached" in states:
+        state = "detached"
     elif "unknown" in states:
         state = "unknown"
     elif len(heads) > 1:

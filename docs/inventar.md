@@ -12,20 +12,22 @@ Nachschlagen, für die Hardware-Planung und als Export für Excel oder eine Inve
 | CPU, Kerne, RAM, Speicher und Belegung | Agent |
 | Betriebssystem, Version, **Support-Ende** | Agent, Support-Ende wie unter Grundschutz (eingebaut + endoflife.date) |
 | IP, MAC, Domäne, angemeldeter Benutzer | Agent |
-| Standort, Ansprechpartner, Team | von Hand (bei Linux-Hosts auch auf der Host-Seite unter „Verantwortung“), Team auch über Gruppen; ohne eigenen Ansprechpartner gilt der des Teams |
+| Standort, Ansprechpartner, Team | von Hand (hier oder auf der Seite der Maschine unter *Verantwortlich*), Team auch über Gruppen und [Regeln](clients.md#standard-team-für-clients); ohne eigenen Ansprechpartner gilt der des Teams |
 | **Inventarnummer, Anschaffung, Garantie bis** | von Hand oder per CSV-Import |
 | Agent-Version, Status, erstmals/zuletzt gesehen, Grundschutz, Lücken, veraltete Programme | syschecker |
 
 Oben stehen Kennzahlen: Anzahl je Art, **Garantie endet in ≤ 90 Tagen**, **Support-Ende in ≤ 180 Tagen**, Rechner
 ohne Inventarnummer. Filter über der Tabelle: Rolle (Server/Clients), System (Linux/Windows/macOS) und Suche (Name,
-Modell, Seriennummer, Standort …). Betriebssysteme und häufigste Modelle stehen aufklappbar unter *Verteilung*.
+Modell, Seriennummer, Standort …). Darüber zeigen zwei Karten die
+Verteilung nach Betriebssystem und Gerät; ein Klick auf eine Zeile filtert die Liste. Virtuelle Maschinen zählen als
+eine Zeile, weil ihr Modell nur die vorgetäuschte Hauptplatine ist.
 
 Seriennummer und angemeldeter Benutzer kommen mit Linux-Agent 0.11.0, Windows-Agent 0.13.0-win und macOS-Agent
 0.2.0-mac; ältere Agents zeigen sie nach dem Update.
 
 ## Pflegen
 
-- **Je Zeile** über ✎ (rechts): Inventarnummer, Anschaffung, Garantie bis, Standort, Ansprechpartner (Operatoren mit
+- **Je Zeile** über ✎ (rechts): Inventarnummer, Anschaffung, Garantie bis, Standort, Team, Ansprechpartner (Operatoren mit
   Rechten auf den Host). Datum als `JJJJ-MM-TT` oder `TT.MM.JJJJ`.
 - **CSV-Import** (Admins, unten auf der Seite): Kopfzeile mit `Name` oder `Seriennummer` und beliebigen dieser Spalten:
   `Inventarnummer`, `Anschaffung`, `Garantie bis`, `Standort`, `Ansprechpartner`. Semikolon oder Komma. Leere Zellen

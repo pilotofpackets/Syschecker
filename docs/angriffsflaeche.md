@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**825 Routen**, davon 485 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 428 API · 340 Weboberfläche.
+**834 Routen**, davon 493 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 433 API · 344 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -454,6 +454,11 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/api/v1/tasks/{task_id}` | web | viewer |
 | POST | `/api/v1/tasks/{task_id}/cancel` | web | operator |
 | POST | `/api/v1/tasks/{task_id}/resolve` | web | operator |
+| GET | `/api/v1/team-rules` | web | viewer |
+| POST | `/api/v1/team-rules` | web | admin |
+| PUT | `/api/v1/team-rules/order` | web | admin |
+| DELETE | `/api/v1/team-rules/{rid}` | web | admin |
+| PUT | `/api/v1/team-rules/{rid}` | web | admin |
 | GET | `/api/v1/teams` | web | viewer |
 | POST | `/api/v1/teams` | web | admin |
 | DELETE | `/api/v1/teams/{tid}` | web | admin |
@@ -799,6 +804,10 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/tasks/{task_id}/resolve` | web | operator |
 | GET | `/teams` | web | viewer |
 | POST | `/teams` | web | admin |
+| POST | `/teams/rules` | web | admin |
+| POST | `/teams/rules/preview` | web | admin |
+| POST | `/teams/rules/{rid}/delete` | web | admin |
+| POST | `/teams/rules/{rid}/move` | web | admin |
 | POST | `/teams/{tid}/delete` | web | admin |
 | POST | `/updates/lock` | web | admin |
 | POST | `/updates/os-autoupdate` | web | operator |

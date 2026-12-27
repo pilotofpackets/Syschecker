@@ -624,12 +624,73 @@ def test_restic_times_with_any_fraction_digits(app):
     assert [i["id"] for i in got] == ["bb", "aa"] and got[1]["ts"]
 
 
-def test_eta_for_running_plan():
-    """Restzeit nach Plattengröße: 1 von 3 gleich großen VMs in 10 min -> noch ca. 20 min; vor der ersten VM leer."""
-    assert vmpolicy.eta_text(600, 1, 3) == "20 min"
-    assert vmpolicy.eta_text(3000, 1, 3) == "1 h 40 min"
-    assert vmpolicy.eta_text(600, 0, 3) == "" and vmpolicy.eta_text(600, 3, 3) == ""
+def test_forecast_remaining_time():
+    """Ohne frühere Läufe: nach Plattengröße ab der zweiten VM. Mit: sofort, und der Rest passt sich dem Tempo an."""
+    from syschecker_server.backupstats import Forecast, about
+    todo = [{"cluster": "pve", "vmid": n, "maxdisk": 32 << 30} for n in (100, 101, 102)]
+    f = Forecast(todo, {})
+    assert f.remaining(0) is None and f.vm_text(0) == "" and "wird nach der ersten VM geschätzt" in f.intro()
+    f.done(0, 600)
+    assert about(f.remaining(1)) == "20 min" and about(f.remaining(1, elapsed=300)) == "15 min"
+    assert about(f.remaining(1, elapsed=9999)) == "10 min"                  # überfällig: nur noch die nächste VM
+    gib = 1 << 30
+    f = Forecast(todo, {"pve/100": {"seconds": 600, "uploaded": 4 * gib}, "pve/101": {"seconds": 1200, "uploaded": gib}})
+    assert about(f.remaining(0)) == "45 min"                                # 102 unbekannt: nach Plattengröße 15 min
+    assert f.intro() == ("Voraussichtliche Dauer: ca. 45 min (geschätzt nach den letzten Läufen)\n"
+                         "Voraussichtlicher Upload: ca. 5.0 GiB, ohne 1 neue VM")
+    assert f.vm_text(0) == " – voraussichtlich 10 min, Upload 4.0 GiB"
+    f.done(0, 300)                                                          # doppelt so schnell wie sonst
+    assert about(f.remaining(1)) == "18 min"
+    assert about(4200) == "1 h 10 min" and about(5) == "1 min"
     assert vmpolicy.progress_percent("läuft … VM 2 von 9: 101 lxws01 (noch ca. 45 min) – Upload 15 %") == 15
+
+
+def test_upload_numbers():
+    from syschecker_server.backuptargets import upload_numbers
+    assert upload_numbers(["INFO: syschecker-stats: neu übertragen 1.5 GiB von 4.0 GiB (nur Änderungen)"]) == \
+        (1610612736, 4294967296)
+    assert upload_numbers(["syschecker-stats: ganze Sicherung übertragen (4,5G)"]) == (4831838208, 4831838208)
+    assert upload_numbers(["syschecker-stats: ganze Sicherung übertragen (512M)"])[0] == 512 << 20
+    assert upload_numbers(["INFO: nichts"]) == (None, None) == upload_numbers([])
+
+
+def test_plan_logs_duration_and_upload(app, web, api, pve, monkeypatch):
+    """Protokoll: vorher Schätzung, je VM Dauer, am Ende Bilanz – auch aus Läufen von vor dem Update geschätzt."""
+    import re
+
+    from syschecker_server import proxmox
+    db = app.state.db
+    vms.sync_all(db, details=True)
+    tid = add_target(web, name="Box", type="restic", via_storage="nas-b", keep="7", restic_repo="s3:https://s3.x/b",
+                     encrypt_pass="ein-langes-passwort")
+    web.post("/vm-policies", data={"name": "Nachts", "kind": "backup", "target": "all", "target1_id": tid,
+                                   "keep": "7", "time": "01:30", "days": ["1"], "enabled": "1"})
+    p = db.one("SELECT * FROM vm_policies")
+    pve.upload_hook.add("nas-b")
+    line = "INFO: syschecker-stats: neu übertragen 1.5 GiB von 4.0 GiB (nur Änderungen)"
+    task_log = proxmox.ProxmoxClient.task_log
+    monkeypatch.setattr(proxmox.ProxmoxClient, "task_log", lambda self, *a, **k: [*task_log(self, *a, **k), line])
+
+    def last():
+        return db.one("SELECT * FROM tasks WHERE kind = 'vm_backup_plan' ORDER BY id DESC")
+    assert vmpolicy.run(db, p) == (1, 0)
+    out = last()["output"]
+    assert "Restzeit wird nach der ersten VM geschätzt" in out and re.search(r": OK nach \d s – gesichert auf Box", out)
+    assert re.search(r"Dauer: \d s\n", out) and "Hochgeladen: 1.5 GiB\n" in out
+    assert "Größe der Sicherungen: 4.0 GiB – 62 % lagen schon am Ziel" in out
+    assert re.fullmatch(r"1 ok – \d s, 1.5 GiB hochgeladen", last()["message"])
+    assert re.match(r"1 ok – \d s, 1.5 GiB hochgeladen \(", db.one("SELECT last_result FROM vm_policies")["last_result"])
+    row = api.get(f"/api/v1/vm-policies/{p['id']}/runs").json()[0]
+    assert row["duration"] < 10 and (row["uploaded"], row["total"]) == (1610612736, 4294967296)
+    # Lauf von vor dem Update: Dauer aus den Zeiten, Menge aus dem Ergebnistext
+    db.execute("UPDATE vm_policy_runs SET duration = NULL, uploaded = NULL, total = NULL")
+    db.execute("UPDATE tasks SET started_at = started_at - 1440 WHERE id = ?", (last()["id"],))
+    vmpolicy.run(db, p)
+    out = last()["output"]
+    assert "Voraussichtliche Dauer: ca. 24 min" in out and "Voraussichtlicher Upload: ca. 1.5 GiB\n" in out
+    assert "beginnt – voraussichtlich 24 min, Upload 1.5 GiB" in out
+    assert "(geschätzt: 24 min)" in out and "(geschätzt: 1.5 GiB)" in out
+    assert re.search(r'<div class="rl-sub">\d s</div>', web.get("/vm-policies").text)
 
 
 def test_upload_stats_sizes_always_readable():

@@ -40,7 +40,8 @@ NEW_SET = {"url": "", "path": "", "name": "", "run_as": "", "branch": "", "scrip
 def _overview(request: Request, db: Database, flt: str = "", new: dict | None = None, picked: list[str] | None = None,
               form_error: str = "", details: bool = False) -> HTMLResponse:
     """Seite „Git-Projekte“; mit ``new`` das Fenster „Projekt auf mehreren Maschinen“ (Eingaben bleiben bei Fehlern)."""
-    data = gitprojects.overview(db, flt if flt in ("current", "behind", "dirty", "error", "unknown", "uncloned") else "")
+    data = gitprojects.overview(db, flt if flt in ("current", "behind", "dirty", "detached", "error", "unknown", "uncloned")
+                                else "")
     ctx: dict = {}
     if new is not None:
         ctx = dict(_pick(db), g=new, picked=picked or [], form_error=form_error, details=details)

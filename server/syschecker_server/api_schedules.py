@@ -14,7 +14,7 @@ from datetime import datetime
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import groups, maintenance, rollouts, scheduling, teams, usertz
+from . import groups, maintenance, rollouts, scheduling, teamrules, teams, usertz
 from .db import Database, has_role
 from .deps import api_role, api_user, get_db, get_settings
 from .permissions import require_host
@@ -605,7 +605,7 @@ def _is_admin(request: Request) -> bool:
 
 @router.get("/teams", tags=["teams"], dependencies=[viewer])
 def teams_list(request: Request, db: Database = Depends(get_db)):
-    """Teams mit ihren Hosts (direkt oder über eine Gruppe) und die Hosts ohne Team."""
+    """Teams mit ihren Hosts (direkt, über eine Gruppe oder eine Regel) und die Hosts ohne Team."""
     tlist, without = teams.overview(db)
     admin = _is_admin(request)
     return {"teams": [_team_out(t, admin) for t in tlist], "hosts_without_team": _host_refs(without),
@@ -684,6 +684,75 @@ def team_delete(tid: str, user: str = Depends(api_role("admin")), db: Database =
     return {"ok": True}
 
 
+class TeamRuleRequest(BaseModel):
+    team: str | int = Field(..., description="Name oder ID")
+    roles: list[str] = Field([], description="client | server")
+    systems: list[str] = Field([], description="linux | windows | macos | ios")
+    names: list[str] = Field([], description="reguläre Ausdrücke für den Namen, Groß-/Kleinschreibung egal")
+    tags: list[str] = []
+    networks: list[str] = Field([], description="Netze der Hauptadresse, z. B. 192.0.2.0/24")
+
+
+def _rule_out(r: dict) -> dict:
+    return {"id": r["id"], "team_id": r["team_id"], "team": r["team"], "text": r["text"], **r["rules"]}
+
+
+def _save_rule(db: Database, user: str, req: TeamRuleRequest, rid: int | None) -> dict:
+    t = _team_or_400(db, req.team)
+    if not t:
+        _bad(ValueError("Team auswählen"))
+    try:
+        rules = teamrules.clean(req.model_dump())
+    except ValueError as e:
+        _bad(e)
+    rid = teamrules.save(db, t["id"], rules, rid)
+    db.audit(user, "team.rule", f"{teamrules.describe(rules)} -> {t['name']}")
+    return _rule_out(teamrules.get(db, rid))
+
+
+@router.get("/team-rules", tags=["teams"], dependencies=[viewer])
+def team_rules(db: Database = Depends(get_db)):
+    """Automatische Zuordnung in ihrer Reihenfolge: Für Maschinen ohne eigenes Team und ohne Gruppe mit Team gilt die
+    erste passende Regel. Innerhalb eines Merkmals reicht ein Treffer, mehrere Merkmale müssen alle zutreffen."""
+    return [_rule_out(r) for r in teamrules.list_rules(db)]
+
+
+@router.post("/team-rules", tags=["teams"])
+def team_rule_create(req: TeamRuleRequest, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Regel anlegen (kommt ans Ende), z. B. Standard-Team für Clients: {"team": "IT-Support", "roles": ["client"]}."""
+    return _save_rule(db, user, req, None)
+
+
+class TeamRuleOrder(BaseModel):
+    ids: list[int]
+
+
+@router.put("/team-rules/order", tags=["teams"])
+def team_rule_order(req: TeamRuleOrder, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Reihenfolge setzen: {"ids": [3, 1, 2]}; nicht genannte Regeln bleiben dahinter."""
+    teamrules.reorder(db, req.ids)
+    db.audit(user, "team.rule", "Reihenfolge geändert")
+    return team_rules(db)
+
+
+@router.put("/team-rules/{rid}", tags=["teams"])
+def team_rule_update(rid: int, req: TeamRuleRequest, user: str = Depends(api_role("admin")),
+                     db: Database = Depends(get_db)):
+    if not teamrules.get(db, rid):
+        _not_found("Regel")
+    return _save_rule(db, user, req, rid)
+
+
+@router.delete("/team-rules/{rid}", tags=["teams"])
+def team_rule_delete(rid: int, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    r = teamrules.get(db, rid)
+    if not r:
+        _not_found("Regel")
+    teamrules.delete(db, rid)
+    db.audit(user, "team.rule", f"gelöscht: {r['text']} -> {r['team']}")
+    return {"ok": True}
+
+
 def _owner_out(db: Database, host_id: str) -> dict:
     h = db.one("SELECT team_id, contact, location, notes FROM hosts WHERE id = ?", (host_id,))
     eff = teams.team_for_host(db, host_id)
@@ -694,7 +763,7 @@ def _owner_out(db: Database, host_id: str) -> dict:
 
 @router.get("/hosts/{host_id}/owner", tags=["teams"], dependencies=[viewer])
 def host_owner_get(host_id: str, db: Database = Depends(get_db)):
-    """Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe), Kontakt, Standort, Notizen.
+    """Verantwortung: direkt zugewiesenes Team, wirksames Team (ggf. über Gruppe oder Regel), Kontakt, Standort, Notizen.
     `effective_contact` = eigener Ansprechpartner, sonst der des Teams."""
     _host_or_404(db, host_id)
     return _owner_out(db, host_id)

@@ -402,7 +402,9 @@ def restore_tests(cluster_id: int | None = None, vmid: int | None = None, limit:
 
 @router.get("/vm-policies/{pid}/runs", tags=["vm-backup"], dependencies=[viewer])
 def policy_runs(pid: int, limit: int = 100, db: Database = Depends(get_db)):
-    return db.query("SELECT ts, vm, ok, message FROM vm_policy_runs WHERE policy_id = ? ORDER BY id DESC LIMIT ?",
+    """Letzte Läufe je VM, neueste zuerst: ok, Ergebnis, duration (Sekunden), uploaded und total (Byte bei externen
+    Zielen: hochgeladen bzw. Größe der Sicherung; null = unbekannt)."""
+    return db.query("SELECT ts, vm, ok, message, duration, uploaded, total FROM vm_policy_runs WHERE policy_id = ? ORDER BY id DESC LIMIT ?",
                     (pid, max(1, min(limit, 1000))))
 
 

@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from . import inventory
+from . import inventory, teams
 from .db import Database
 from .deps import api_role, get_db, get_settings, require_web_user, web_role
 from .permissions import require_host
@@ -26,12 +26,38 @@ def _check(role: str, os_family: str) -> None:
         raise HTTPException(status_code=400, detail="role: server|client, os: linux|windows|macos")
 
 
+DIST_MAX = 6
+
+
+def _dist(items: list[dict]) -> list[dict]:
+    """Verteilung für die Karten oben: Systeme und Modelle, häufigste zuerst, der Rest zusammengefasst. Virtuelle
+    Maschinen zählen als eine Zeile – ihr „Modell“ ist nur die von QEMU vorgetäuschte Hauptplatine."""
+    out = []
+    for title, label, query in (
+            ("Betriebssysteme", lambda r: r["os"], lambda r: r["os"]),
+            ("Geräte", lambda r: "Virtuelle Maschinen" if "VM" in r["kind"] else f"{r['vendor']} {r['model']}".strip(),
+             lambda r: "VM" if "VM" in r["kind"] else r["model"])):
+        rows: dict[str, dict] = {}
+        for r in items:
+            row = rows.setdefault(label(r) or "unbekannt", {"n": 0, "q": query(r)})
+            row["n"] += 1
+        ranked = sorted(({"label": k, **v} for k, v in rows.items()), key=lambda r: (-r["n"], r["label"]))
+        shown, rest = (ranked, []) if len(ranked) <= DIST_MAX else (ranked[:DIST_MAX - 1], ranked[DIST_MAX - 1:])
+        if rest:
+            shown.append({"label": f"{len(rest)} weitere", "n": sum(r["n"] for r in rest), "q": ""})
+        for r in shown:
+            r["pct"] = round(100 * r["n"] / len(items))
+        out.append({"title": title, "rows": shown, "distinct": len(ranked)})
+    return out
+
+
 @router.get("/inventory", response_class=HTMLResponse)
 def inventory_page(request: Request, role: str = "", os: str = "", q: str = "", user: str = Depends(require_web_user),
                    db: Database = Depends(get_db), settings=Depends(get_settings)):
     _check(role, os)
     items = inventory.rows(db, settings, role, os, q)
-    return render(request, "inventory_list.html", items=items, s=inventory.summary(items), role=role, os_f=os, q=q,
+    return render(request, "inventory_list.html", items=items, s=inventory.summary(items), dist=_dist(items) if items else [],
+                  all_teams=teams.list_teams(db), role=role, os_f=os, q=q,
                   INV_ROLES=ROLES, OSES=OSES, COLUMNS=inventory.COLUMNS)
 
 
@@ -50,8 +76,8 @@ async def asset_save(request: Request, host_id: str, user: str = Depends(web_rol
     require_host(db, user, host_id)
     form = await request.form()
     try:
-        inventory.set_asset(db, host_id, {k: form.get(k) or "" for k in ("inventory_no", "purchase_date",
-                                                                          "warranty_until", "location", "contact")}, user)
+        inventory.set_asset(db, host_id, {k: form.get(k) or "" for k in (
+            "inventory_no", "purchase_date", "warranty_until", "location", "contact", "team")}, user)
     except ValueError as e:
         return redirect("/inventory", err=str(e))
     return redirect("/inventory", msg="Gespeichert")
@@ -92,7 +118,8 @@ def api_inventory(role: str = "", os: str = "", q: str = "", format: str = "json
 @api.patch("/hosts/{host_id}/asset")
 def api_asset(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("operator")),
               db: Database = Depends(get_db)):
-    """Inventarnummer, Anschaffung, Garantie bis (JJJJ-MM-TT), Standort, Ansprechpartner setzen."""
+    """Inventarnummer, Anschaffung, Garantie bis (JJJJ-MM-TT), Standort, Ansprechpartner und Team (team: Name oder
+    ID, leer = keins) setzen; weggelassene Felder bleiben unverändert."""
     require_host(db, user, host_id)
     try:
         return inventory.set_asset(db, host_id, body, user)

@@ -38,6 +38,17 @@ def _date(ts) -> str:
     return local(ts).date().isoformat() if ts else ""
 
 
+def mac_disk(disks: list[dict]) -> tuple[int, int]:
+    """Eingebaute Platte eines Macs: (Größe, belegt) in Byte. Alle APFS-Volumes eines Containers (/dev/disk3s1,
+    disk3s5 …) melden jeweils die Größe des ganzen Containers – zusammengezählt wäre die Platte doppelt so groß.
+    Gezählt wird nur der Container des Systems: Weitere Datenträger sind fast immer angesteckt, nicht eingebaut."""
+    root = next((d for d in disks if d.get("mount") == "/"), None)
+    if not root:
+        return 0, 0
+    total = int(root["total"])
+    return total, total - int(root["free"]) if root.get("free") is not None else int(root.get("used") or 0)
+
+
 def rows(db: Database, settings, role: str = "", os_family: str = "", q: str = "") -> list[dict]:
     tmap = teams.team_map(db)
     vms = {r["host_id"] for r in db.query("SELECT DISTINCT host_id FROM proxmox_vms WHERE host_id IS NOT NULL")}
@@ -56,8 +67,8 @@ def rows(db: Database, settings, role: str = "", os_family: str = "", q: str = "
         if role and (h.get("role") or "server") != role or os_family and fam != os_family:
             continue
         disks = [d for d in facts.get("disks") or [] if isinstance(d, dict) and d.get("total")]
-        total = sum(int(d.get("total") or 0) for d in disks)
-        used = sum(int(d.get("used") or 0) for d in disks)
+        total, used = mac_disk(disks) if fam == "macos" else \
+            (sum(int(d["total"]) for d in disks), sum(int(d.get("used") or 0) for d in disks))
         e = eol.eol_for(db, h.get("os_id") or "", h.get("os_version") or "", h.get("os_pretty") or "")
         kind = "Proxmox-VM" if h["id"] in vms else "VM" if hw.get("virtualization") else \
             "Mac" if fam == "macos" else "physisch"
@@ -80,7 +91,8 @@ def rows(db: Database, settings, role: str = "", os_family: str = "", q: str = "
             "console_user": facts.get("console_user") or "",
             "location": h.get("location") or "", "contact": teams.contact_of(h.get("contact"), tmap.get(h["id"]))[0],
             "own_contact": h.get("contact") or "",
-            "team": (tmap.get(h["id"]) or {}).get("name") or "",
+            "team": (tmap.get(h["id"]) or {}).get("name") or "", "team_id": h.get("team_id"),
+            "team_via": (tmap.get(h["id"]) or {}).get("via") or "",
             "inventory_no": h.get("inventory_no") or "", "purchase_date": h.get("purchase_date") or "",
             "warranty_until": warranty,
             "warranty_days": (date.fromisoformat(warranty) - today).days if DATE_RE.match(warranty) else None,
@@ -122,7 +134,8 @@ def to_csv(items: list[dict]) -> bytes:
 
 
 def set_asset(db: Database, host_id: str, data: dict, user: str) -> dict:
-    """Von Hand gepflegte Felder: inventory_no, purchase_date, warranty_until (JJJJ-MM-TT), location, contact."""
+    """Von Hand gepflegte Felder: inventory_no, purchase_date, warranty_until (JJJJ-MM-TT), location, contact,
+    team (Name oder ID, leer = keins)."""
     h = db.one("SELECT id, hostname, inventory_no, purchase_date, warranty_until, location, contact FROM hosts "
                "WHERE id = ?", (host_id,))
     if not h:
@@ -134,10 +147,18 @@ def set_asset(db: Database, host_id: str, data: dict, user: str) -> dict:
             if k in ("purchase_date", "warranty_until") and v:
                 v = _parse_date(v)
             new[k] = v
+    if "team" in data:
+        t = teams.get_team(db, data["team"]) if data["team"] else None
+        if data["team"] and not t:
+            raise ValueError("Team gibt es nicht")
+        db.execute("UPDATE hosts SET team_id = ? WHERE id = ?", (t["id"] if t else None, host_id))
+        new_team = {"team": t["name"] if t else ""}
+    else:
+        new_team = {}
     db.execute("UPDATE hosts SET inventory_no = ?, purchase_date = ?, warranty_until = ?, location = ?, contact = ? "
                "WHERE id = ?", (*new.values(), host_id))
-    db.audit(user, "host.asset", f"{h['hostname']}: " + ", ".join(f"{k}={v}" for k, v in new.items() if v)[:200])
-    return new
+    db.audit(user, "host.asset", f"{h['hostname']}: " + ", ".join(f"{k}={v}" for k, v in {**new, **new_team}.items() if v)[:200])
+    return {**new, **new_team}
 
 
 def _parse_date(v: str) -> str:
