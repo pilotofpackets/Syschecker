@@ -1277,6 +1277,10 @@ def host_detail(request: Request, host_id: str, tab: str = "overview", q: str = 
                                      (host_id,))
     from .web_inventory import host_inventory_context  # spät importieren (zirkulärer Import)
     ctx.update(host_inventory_context(db, host, tab))
+    if tab == "accounts" and ctx["can_assign"] and not host.get("pve_node"):
+        from . import accountops
+        ctx["account_elsewhere"] = accountops.elsewhere(db, me.get("username", ""), host_id,
+                                                        [u["name"] for u in ctx["accounts"] if not u["system"]])
     if tab == "health":
         from . import forecast, health
         ctx["forecasts"] = forecast.for_host(db, host_id)
@@ -1629,6 +1633,24 @@ async def host_meta(host_id: str, request: Request, user: str = Depends(web_role
         if groups.assign_host(db, host, wanted):
             db.audit(user, "group.assign", f"{host['hostname']}: {', '.join(sorted(wanted)) or '–'}")
     return redirect(f"/hosts/{host_id}", msg="Gespeichert")
+
+
+@router.post("/hosts/{host_id}/account")
+async def host_account(host_id: str, request: Request, user: str = Depends(web_role("operator")),
+                       db: Database = Depends(get_db)):
+    """Konto sperren, entsperren oder löschen – hier und auf den angehakten weiteren Maschinen."""
+    from . import accountops
+    host = _host(db, host_id)
+    require_host(db, user, host_id)
+    form = await request.form()
+    name, op, back = str(form.get("name") or ""), str(form.get("op") or ""), f"/hosts/{host_id}?tab=accounts"
+    try:
+        done = accountops.run(db, user, host, name, op, [str(i) for i in form.getlist("host_ids")],
+                              form.get("remove_home") == "1")
+    except (ValueError, hostplan.PlanError) as e:
+        return redirect(back, err=str(e))
+    db.audit(user, f"account.{op}", f"{name}: {', '.join(done)}")
+    return redirect(back, msg=f"{name} {accountops.BUSY[op]}: {', '.join(done)}")
 
 
 @router.post("/hosts/{host_id}/remind")

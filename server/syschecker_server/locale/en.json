@@ -1,5 +1,12 @@
 {
  "patterns": {
+  "Benutzer {0} gibt es auf {1} nicht": "User {0} does not exist on {1}",
+  "Benutzer {0} {1}": "User {0} {1}",
+  "SSH mit Passwort: Freigabe für {0} entfernt, erlaubt für {1}": "SSH with password: permission for {0} removed, allowed for {1}",
+  "SSH mit Passwort: erlaubt für {0}": "SSH with password: allowed for {0}",
+  "{0} entsperren": "Unlock {0}",
+  "{0} löschen": "Delete {0}",
+  "{0} sperren": "Lock {0}",
   "Name „{0}“ ist kein gültiger regulärer Ausdruck: {1}": "Name “{0}” is not a valid regular expression: {1}",
   "Name „{0}“: zu aufwendig – höchstens {1} Wiederholungen (* + ?) und keine wiederholten Klammern": "Name “{0}”: too complex – at most {1} repetitions (* + ?) and no repeated groups",
   "Netz „{0}“: als Adresse mit Präfix angeben, z. B. 192.0.2.0/24": "Network “{0}”: enter an address with prefix, e.g. 192.0.2.0/24",
@@ -1587,6 +1594,14 @@
   "Nur den syschecker-Agent auf diesem Node auf {0} aktualisieren (signiert)? Das System selbst bleibt unverändert.": "Update only the syschecker agent on this node to {0} (signed)? The system itself stays unchanged."
  },
  "strings": {
+  "Entsperren": "Unlock",
+  "Proxmox-Node: syschecker ändert dort keine Konten": "Proxmox node: syschecker does not change accounts there",
+  "Sperren": "Lock",
+  "entsperren": "unlock",
+  "wird entsperrt": "is being unlocked",
+  "wird gelöscht": "is being deleted",
+  "wird gesperrt": "is being locked",
+  "wird geändert": "is being changed",
   "+ Ausdruck hinzufügen": "+ Add expression",
   "+ Netz hinzufügen": "+ Add network",
   "Automatische Zuordnung in ihrer Reihenfolge: Für Maschinen ohne eigenes Team und ohne Gruppe mit Team gilt die erste passende Regel. Innerhalb eines Merkmals reicht ein Treffer, mehrere Merkmale müssen alle zutreffen.": "Automatic assignment in its order: for machines without their own team and without a group with a team, the first matching rule applies. Within one criterion a single match is enough; several criteria must all match.",
@@ -5674,6 +5689,17 @@
   "keine Meldungen während geplanter Arbeiten": "no alerts during planned work"
  },
  "html": {
+  "Neuen Benutzer anlegen über „Neue Änderung“; vorhandene Benutzer oben in der Liste bearbeiten (Passwort, SSH-Keys, Gruppen, sudo, Shell), sperren oder löschen. Läuft als Änderung mit Protokoll – auf Wunsch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.": "Create a new user via “New change”; edit (password, SSH keys, groups, sudo, shell), lock or delete existing users in the list above. Runs as a change with a log – for several hosts at once and saved in the target state if you like.",
+  "Ausgenommen auf {0}.": "Excepted on {0}.",
+  "Das Konto wird entfernt. Rückgängig machen geht nicht – sperren schon.": "The account is removed. This cannot be undone – locking can.",
+  "Die Anmeldung geht danach wieder wie vor dem Sperren.": "Login then works again as it did before locking.",
+  "Home-Verzeichnis {0} mit allen Dateien löschen": "Delete home directory {0} with all files",
+  "Kein Passwort – Anmeldung nur mit SSH-Schlüssel": "No password – login with SSH key only",
+  "Keine Anmeldung mehr mit Passwort oder SSH-Schlüssel. Dateien, Gruppen und Schlüssel bleiben; laufende Sitzungen enden nicht.": "No more login with password or SSH key. Files, groups and keys remain; running sessions do not end.",
+  "Keine Anmeldung möglich, auch nicht mit SSH-Schlüssel": "No login possible, not even with an SSH key",
+  "Konto gesperrt": "Account locked",
+  "[[0]]Auch auf[[1]]{0}": "[[0]]Also on[[1]]{0}",
+  "gelöscht": "deleted",
   "Automatische Zuordnung": "Automatic assignment",
   "Die Maschinen stehen hier, sobald ein Merkmal gewählt ist.": "The machines appear here as soon as a criterion is selected.",
   "Direkt an der Maschine (Reiter Übersicht → Verantwortlich), für alle Maschinen einer Gruppe ([[0]]Maschinen → Gruppen[[1]]) oder automatisch mit einer Regel, z. B. alle Clients an ein Standard-Team. Gilt mehreres, zählt es in dieser Reihenfolge. Ob Meldungen zusätzlich an alle gehen, stellst du unter [[2]]Benachrichtigungen[[3]] ein.": "Directly on the machine (Overview tab → Ownership), for all machines of a group ([[0]]Machines → Groups[[1]]) or automatically with a rule, e.g. all clients to a default team. If several apply, they count in this order. Whether messages also go to everyone is set under [[2]]Notifications[[3]].",

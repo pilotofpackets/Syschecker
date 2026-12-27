@@ -90,7 +90,8 @@ def host_inventory_context(db: Database, host: dict, tab: str) -> dict:
         rows = db.query("SELECT * FROM host_users WHERE host_id = ? ORDER BY system, uid", (hid,))
         for r in rows:
             r["keys"] = json.loads(r.pop("ssh_keys") or "[]")
-        ctx["accounts"] = rows
+        from . import accountops
+        ctx["accounts"] = accountops.annotate(db, rows)
         last = db.one("SELECT * FROM jobs WHERE host_id = ? AND type = 'ssh_password' ORDER BY id DESC LIMIT 1",
                       (hid,))
         if last:

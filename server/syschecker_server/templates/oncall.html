@@ -88,7 +88,7 @@
       <label class="lbl" for="ov_note">Notiz</label>
       <div class="ctl"><input id="ov_note" name="note" value="{{ d.note or '' }}" maxlength="200" placeholder="optional, z. B. Tausch mit Anna"></div>
     </div>
-    <div class="form-actions"><button type="submit">Eintragen</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+    <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Eintragen</button></div>
   </form>
 {% endcall %}
 {% endif %}
@@ -143,7 +143,7 @@
       <div class="ctl">{{ m.chips('kinds', critical_events, selected_kinds) }}
         <div class="help">Kritische Ereignisse. Host im Wartungsmodus oder gerade im Aufbau: kein Alarm. Host wieder online, Container oder Zustand wieder in Ordnung: der Alarm schließt sich selbst.</div></div>
     </div>
-    <div class="form-actions"><button type="submit">Speichern</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+    <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Speichern</button></div>
   </form>
   <template id="tpl_member"><div class="rep-row"><select name="member" aria-label="Person"><option value="">– Person –</option>{% for u in users_ %}<option value="{{ u.username }}">{{ u.username }}{{ ' · keine E-Mail' if not u.email }}</option>{% endfor %}</select><input name="member_ntfy" placeholder="ntfy-Thema, optional: https://ntfy.sh/…" aria-label="ntfy-Thema"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
   <template id="tpl_step"><div class="rep-row"><input type="number" name="step_after" min="0" max="1440" value="60" aria-label="nach Minuten" style="flex:0 0 90px"><span class="muted">min →</span><select name="step_to" aria-label="wen rufen" style="flex:1">{% for k, v in TARGETS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}{% for u in users_ %}<option value="user:{{ u.username }}">Person: {{ u.username }}</option>{% endfor %}</select><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>

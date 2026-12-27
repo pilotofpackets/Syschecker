@@ -51,7 +51,7 @@ def _form_ctx(db: Database, user: str, **kw) -> dict:
 @router.get("/changes/new", response_class=HTMLResponse)
 def change_new(request: Request, host_id: str = "", user_name: str = "", op: str = "edit",
                user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    """Vorbelegt aus der Host-Seite: ?host_id=…&user_name=anna&op=edit|lock|delete"""
+    """Vorbelegt aus der Host-Seite: ?host_id=…&user_name=anna&op=edit|lock|unlock|delete"""
     form: dict = {}
     user_ops: list[dict] = []
     if user_name:

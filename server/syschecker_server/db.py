@@ -245,6 +245,7 @@ CREATE TABLE IF NOT EXISTS host_users (
     login     INTEGER NOT NULL DEFAULT 0,
     admin     INTEGER NOT NULL DEFAULT 0,
     password  TEXT,        -- set | locked | empty | unknown (nie der Hash)
+    disabled  INTEGER,     -- 1 = Konto gesperrt (abgelaufen), 0 = nein, NULL = Agent vor 0.11.38
     ssh_keys  TEXT NOT NULL DEFAULT '[]',
     key_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (host_id, name)
@@ -1605,6 +1606,7 @@ class Database:
         ("hosts", "maintenance_reason", "TEXT"),
         ("hosts", "maintenance_by", "TEXT"),
         ("hosts", "baseline_score", "INTEGER"),                   # Sicherheits-Grundcheck 0–100
+        ("host_users", "disabled", "INTEGER"),                    # Konto gesperrt (NULL = Agent vor 0.11.38)
         ("hosts", "team_id", "INTEGER"),                          # verantwortliches Team (direkt)
         ("hosts", "contact", "TEXT NOT NULL DEFAULT ''"),         # Ansprechpartner
         ("hosts", "location", "TEXT NOT NULL DEFAULT ''"),        # Standort (Rechenzentrum, Rack, Raum …)
@@ -2051,11 +2053,12 @@ class Database:
             c.execute("DELETE FROM host_users WHERE host_id = ?", (host_id,))
             c.executemany(
                 "INSERT OR REPLACE INTO host_users(host_id, name, uid, gid, home, shell, groups, system, login, admin, "
-                "password, ssh_keys, key_count) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "password, ssh_keys, key_count, disabled) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [(host_id, u["name"], u.get("uid"), u.get("gid"), u.get("home"), u.get("shell"),
                   ",".join(u.get("groups") or []), 1 if u.get("system") else 0, 1 if u.get("login") else 0,
                   1 if u.get("admin") else 0, u.get("password") or "unknown", json.dumps(u.get("ssh_keys") or []),
-                  len(u.get("ssh_keys") or [])) for u in users])
+                  len(u.get("ssh_keys") or []),
+                  None if u.get("disabled") is None else 1 if u["disabled"] else 0) for u in users])
             c.execute("UPDATE hosts SET user_count = ?, admin_count = ? WHERE id = ?",
                       (sum(1 for u in users if u.get("login") and not u.get("system")),
                        sum(1 for u in users if u.get("admin")), host_id))

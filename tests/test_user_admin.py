@@ -105,7 +105,7 @@ def test_server_edit_lock_delete_via_changes(app, client, web):
                              "u0_name": "bob", "u0_password": "geheim123"})
 
     acc = web.get(f"/hosts/{hid}?tab=accounts").text
-    assert f"/changes/new?host_id={hid}&user_name=anna&op=edit" in acc and "löschen</a>" in acc
+    assert f"/changes/new?host_id={hid}&user_name=anna&op=edit" in acc and "anna löschen" in acc and "anna sperren" in acc
     form = web.get(f"/changes/new?host_id={hid}&user_name=anna&op=edit").text
     assert 'value="docker, sudo"' in form and "alt</span>" in form and 'name="e0_keys_remove"' in form
 

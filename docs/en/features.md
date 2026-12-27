@@ -1,7 +1,7 @@
 # Feature overview
 
 Everything syschecker can do – grouped by area, each briefly summarised, with a link to the detailed guide. As of
-syschecker 0.17, Linux agent 0.11.37. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
+syschecker 0.17, Linux agent 0.11.38. What changed when is in the [CHANGELOG](../../CHANGELOG.md) (German).
 Links marked *(German)* lead to guides that only exist in German so far. German version of this page:
 [../funktionen.md](../funktionen.md). **Screenshots** of the main pages (German interface):
 [../screenshots/aktuell](../screenshots/aktuell/README.md), regenerated with `python3 tools/screenshots.py`.
@@ -91,7 +91,8 @@ Supported (agent): Ubuntu, Debian, Rocky/Alma/RHEL, Fedora, openSUSE/SLES, Arch 
 - **Schedules and maintenance windows** (per host, group, role), update locks, "now" to skip the window.
 - **Rollouts in waves:** test group first, then e.g. reverse proxies one after another, then the rest; stops on
   errors.
-- **Changes** (NTP, DNS, users) for many hosts at once.
+- **Changes** (NTP, DNS, users) for many hosts at once. Locking, unlocking and deleting users works directly in the
+  account list of a machine – optionally on all machines with the same account.
 - **All activities under Jobs:** agent jobs **and** server tasks (VM backup, snapshots, restore, move, backup,
   update, loading CIS content) with status, trigger and log; cancel, detect timeouts, "run again"; a failure counts
   as resolved once the retry succeeds. Running backups and restore tests can be **cancelled** (a running Proxmox

@@ -218,7 +218,8 @@ def normalize_user(u: dict) -> dict:
             "groups": groups, "shell": shell, "ssh_password": bool(u.get("ssh_password")) and bool(pw_hash)}
 
 
-USER_ACTIONS = {"edit": "anlegen oder bearbeiten", "lock": "sperren", "delete": "löschen (Home bleibt)",
+USER_ACTIONS = {"edit": "anlegen oder bearbeiten", "lock": "sperren", "unlock": "entsperren",
+                "delete": "löschen (Home bleibt)",
                 "delete_home": "löschen inkl. Home-Verzeichnis"}
 FP_RE = re.compile(r"^SHA256:[A-Za-z0-9+/]{43}$")
 
@@ -236,6 +237,8 @@ def normalize_user_op(u: dict) -> dict:
         raise PlanError("Unbekannte Benutzer-Aktion")
     if action == "lock":
         return {"name": name, "action": action, "job": "user_remove", "params": {"name": name, "mode": "lock"}}
+    if action == "unlock":              # der Agent hebt beim Bearbeiten die Sperre auf; sonst ändert sich nichts
+        return dict(normalize_user_op({"name": name}), action=action)
     if action in ("delete", "delete_home"):
         return {"name": name, "action": action, "job": "user_remove",
                 "params": {"name": name, "mode": "delete", "remove_home": action == "delete_home"}}
@@ -291,6 +294,8 @@ def apply_user_op_to_plan(users: list[dict], op: dict) -> list[dict]:
     """Soll-Zustand (Benutzerliste eines Bauplans) an eine Benutzer-Aktion anpassen."""
     by_name = {u["name"]: dict(u) for u in users}
     name = op["name"]
+    if op["action"] in ("lock", "unlock"):             # Sperren ist vorübergehend: Soll-Zustand bleibt
+        return users
     if op["action"] != "edit":
         by_name.pop(name, None)
         return list(by_name.values())

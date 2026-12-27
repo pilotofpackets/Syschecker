@@ -7,7 +7,12 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+Linux-Agent 0.11.38.
+
 ### Neu
+- **Benutzer sperren, entsperren, löschen mit einem kleinen Fenster** (*Server → Reiter Konten*): Knopf, bei Bedarf
+  weitere Maschinen mit demselben Konto anhaken, fertig. Der Knopf heißt *entsperren*, sobald das Konto gesperrt ist; ob
+  es das ist, meldet der Agent. API: Benutzer-Aktion `unlock`.
 - **Sicherungspläne mit Zahlen:** Das Protokoll nennt vorab die voraussichtliche Dauer und Upload-Menge, je VM die Dauer
   und die Restzeit und am Ende die Bilanz (Dauer, hochgeladen, Größe, die drei längsten VMs). Kurz auch am Plan, in der
   Jobliste, unter *Letzte Läufe* und in der Meldung.
@@ -24,6 +29,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   kein Branch“ mit Erklärung – auch beim Verzeichnis von syschecker selbst, das der Updater auf das Release stellt.
 
 ### Geändert
+- **Abbrechen und Speichern stehen in jedem Fenster am unteren Rand** und in derselben Reihenfolge.
+- **Benutzer sperren** legt nur noch den Auftrag zum Sperren an. Bisher kam ein zweiter Auftrag dazu, der die Liste der
+  Benutzer mit SSH-Passwort-Anmeldung neu schrieb und nur die *übrigen* Namen nannte. Beim Löschen steht jetzt dabei,
+  wessen Freigabe entfällt.
 - **Inventar:** Die Verteilung nach Betriebssystem und Gerät steht oben in zwei Karten mit Anteilen; ein Klick filtert
   die Liste. Virtuelle Maschinen zählen dabei als eine Zeile.
 - **Keine Textlinks mehr in der Oberfläche:** Anleitungen und Aktionen sind Knöpfe, Verweise mitten im Satz

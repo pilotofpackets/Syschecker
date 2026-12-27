@@ -51,7 +51,7 @@
         <div class="help">Eigener Kanal des Teams: Slack (Incoming Webhook), Microsoft Teams (Workflow „Post to a channel when a webhook request is received“) oder eigener JSON-Webhook. Welche Ereignisse wohin gehen, steht unter <a class="ref" href="/settings/notifications">Benachrichtigungen</a>.</div></div>
     </div>
 
-    <div class="form-actions"><button type="submit">Speichern</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+    <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Speichern</button></div>
   </form>
   <template id="tpl_email"><div class="rep-row"><input type="email" name="emails" placeholder="name@firma.de"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
   <template id="tpl_hook"><div class="rep-row"><select name="webhook_type">{% for k, v in WEBHOOK_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><input name="webhook_url" placeholder="https://…"><button type="button" class="secondary x" data-remove title="entfernen">✕</button></div></template>
@@ -87,7 +87,7 @@
 
     <div class="form-sec">Vorschau</div>
     <div class="preview" id="r_preview"><span class="muted">Die Maschinen stehen hier, sobald ein Merkmal gewählt ist.</span></div>
-    <div class="form-actions"><button type="submit">Speichern</button><button type="button" class="secondary" data-close>Abbrechen</button></div>
+    <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Speichern</button></div>
   </form>
 {% endcall %}
 <script>

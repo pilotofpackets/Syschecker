@@ -63,13 +63,13 @@
   <div class="drawer-body">
   <p class="muted fs-sm mt-0">Der CSV-Export oben lässt sich auch in Snipe-IT oder GLPI importieren (Spalten zuordnen).</p>
   <p class="muted fs-sm">Kopfzeile mit „Name“ oder „Seriennummer“ und beliebigen dieser Spalten: Inventarnummer, Anschaffung, Garantie bis, Standort, Ansprechpartner. Datum als JJJJ-MM-TT oder TT.MM.JJJJ. Leere Zellen ändern nichts.</p>
-  <form method="post" action="/inventory/import" enctype="multipart/form-data" class="form-row" style="flex-direction:row">
-    <input type="file" name="file" accept=".csv,text/csv">
-    <button type="submit">Importieren</button>
+  <form method="post" action="/inventory/import" enctype="multipart/form-data" id="inv-import">
+    <label class="dfield"><span class="dlabel">Datei</span><input type="file" name="file" accept=".csv,text/csv" required></label>
   </form>
   <pre class="fs-sm">Name;Inventarnummer;Anschaffung;Garantie bis;Standort
 pc-0815;INV-2024-017;01.03.2024;01.03.2027;Berlin, Raum 2.14</pre>
   </div>
+  <div class="drawer-foot"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit" form="inv-import">Importieren</button></div>
 </dialog>
 {% endif %}
 {% if can('operator') %}

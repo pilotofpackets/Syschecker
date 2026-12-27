@@ -48,11 +48,37 @@
 
 {% elif tab == 'accounts' %}
   {% set login_users = accounts|rejectattr('system')|selectattr('login')|list %}
+  <div class="panel">
+    <div class="toolbar"><strong>Alle Benutzerkonten ({{ accounts|length }})</strong>
+      <label class="fs-13" style="display:flex;gap:6px;align-items:center"><input type="checkbox" onchange="document.querySelectorAll('#acc tr.sys').forEach(function(r){r.style.display=this.checked?'':'none'}.bind(this))"> Systemkonten anzeigen</label></div>
+    <table id="acc">
+      <tr><th>Konto</th><th class="num">UID</th><th>Gruppen</th><th>Shell</th><th>Passwort</th><th>Admin</th><th>SSH-Keys</th>{% if can('operator') %}<th></th>{% endif %}</tr>
+      {% for u in accounts %}
+      <tr class="{{ 'sys' if u.system }}" style="{{ 'display:none' if u.system and not u.key_count and u.password != 'empty' }}">
+        <td><a href="/accounts?q={{ u.name|urlq }}&filter=all"><strong>{{ u.name }}</strong></a> {% if u.system %}<span class="badge">System</span>{% endif %}
+          {% if not u.login %}<span class="badge">kein Login</span>{% endif %}<br><span class="muted">{{ u.home }}</span></td>
+        <td class="num">{{ u.uid }}</td>
+        <td class="muted">{{ u.groups.replace(',', ', ') }}</td>
+        <td class="mono">{{ u.shell }}</td>
+        <td>{% if u.gone %}<span class="badge">gelöscht</span>{% elif u.locked %}<span class="badge crit" title="Keine Anmeldung möglich, auch nicht mit SSH-Schlüssel">Konto gesperrt</span>
+          {% else %}<span class="badge {{ 'crit' if u.password == 'empty' else 'ok' if u.password == 'locked' else '' }}"{% if u.password == 'locked' %} title="Kein Passwort – Anmeldung nur mit SSH-Schlüssel"{% endif %}>{{ {'set': 'gesetzt', 'locked': 'keins', 'empty': 'LEER', 'unknown': '?'}.get(u.password, u.password) }}</span>{% endif %}</td>
+        <td>{% if u.admin %}<span class="badge crit">Admin</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td>{% for k in u['keys'] %}<div class="mono" title="{{ k.fingerprint }}">{{ k.type }} {{ k.fingerprint[7:23] }}… <span class="muted">{{ k.comment }}</span></div>{% else %}<span class="muted">–</span>{% endfor %}</td>
+        {% if can('operator') %}<td class="nowrap">{% if u.busy %}<span class="badge warn">{{ u.busy }}</span> {{ m.joblink(u.busy_job) }}
+          {% elif not u.system and u.name != 'root' and not u.gone %}
+          <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=edit">bearbeiten</a>
+          {% if u.locked %}<button type="button" class="small" data-open="dlg-acc-{{ loop.index }}">entsperren</button>
+          {% else %}<button type="button" class="small secondary" data-open="dlg-acc-{{ loop.index }}">sperren</button>{% endif %}
+          <button type="button" class="small secondary" data-open="dlg-del-{{ loop.index }}">löschen</button>{% endif %}</td>{% endif %}
+      </tr>
+      {% else %}<tr><td colspan="7" class="muted">Keine Konten gemeldet (Agent ab 0.3.0).</td></tr>{% endfor %}
+    </table>
+  </div>
   {% if can('operator') %}
   <div class="panel">
     <div class="toolbar m-0"><h2 class="m-0">Benutzer anlegen, bearbeiten, löschen</h2>
       <a class="btn" href="/changes/new?host_id={{ host.id }}">Neue Änderung</a></div>
-    <p class="muted" style="margin-bottom:0">Neuen Benutzer anlegen über „Neue Änderung …“; vorhandene Benutzer unten in der Liste bearbeiten (Passwort, SSH-Keys, Gruppen, sudo, Shell), sperren oder löschen. Läuft als Änderung mit Protokoll – auf Wunsch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.</p>
+    <p class="muted" style="margin-bottom:0">Neuen Benutzer anlegen über „Neue Änderung“; vorhandene Benutzer oben in der Liste bearbeiten (Passwort, SSH-Keys, Gruppen, sudo, Shell), sperren oder löschen. Läuft als Änderung mit Protokoll – auf Wunsch für mehrere Hosts gleichzeitig und im Soll-Zustand gespeichert.</p>
   </div>
   {% set rootu = (accounts|selectattr('name', 'equalto', 'root')|list or [{}])[0] %}
   {% set prl = ((host.facts.hardening or {}).sshd or {}).permitrootlogin if host.facts else none %}
@@ -88,29 +114,22 @@
     </form>
   </div>
   {% endif %}
-  <div class="panel">
-    <div class="toolbar"><strong>Alle Benutzerkonten ({{ accounts|length }})</strong>
-      <label class="fs-13" style="display:flex;gap:6px;align-items:center"><input type="checkbox" onchange="document.querySelectorAll('#acc tr.sys').forEach(function(r){r.style.display=this.checked?'':'none'}.bind(this))"> Systemkonten anzeigen</label></div>
-    <table id="acc">
-      <tr><th>Konto</th><th class="num">UID</th><th>Gruppen</th><th>Shell</th><th>Passwort</th><th>Admin</th><th>SSH-Keys</th>{% if can('operator') %}<th></th>{% endif %}</tr>
-      {% for u in accounts %}
-      <tr class="{{ 'sys' if u.system }}" style="{{ 'display:none' if u.system and not u.key_count and u.password != 'empty' }}">
-        <td><a href="/accounts?q={{ u.name|urlq }}&filter=all"><strong>{{ u.name }}</strong></a> {% if u.system %}<span class="badge">System</span>{% endif %}
-          {% if not u.login %}<span class="badge">kein Login</span>{% endif %}<br><span class="muted">{{ u.home }}</span></td>
-        <td class="num">{{ u.uid }}</td>
-        <td class="muted">{{ u.groups.replace(',', ', ') }}</td>
-        <td class="mono">{{ u.shell }}</td>
-        <td><span class="badge {{ 'crit' if u.password == 'empty' else 'ok' if u.password == 'locked' else '' }}">{{ {'set': 'gesetzt', 'locked': 'gesperrt', 'empty': 'LEER', 'unknown': '?'}.get(u.password, u.password) }}</span></td>
-        <td>{% if u.admin %}<span class="badge crit">Admin</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-        <td>{% for k in u['keys'] %}<div class="mono" title="{{ k.fingerprint }}">{{ k.type }} {{ k.fingerprint[7:23] }}… <span class="muted">{{ k.comment }}</span></div>{% else %}<span class="muted">–</span>{% endfor %}</td>
-        {% if can('operator') %}<td class="nowrap">{% if not u.system and u.name != 'root' %}
-          <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=edit">bearbeiten</a>
-          <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=lock">sperren</a>
-          <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=delete">löschen</a>{% endif %}</td>{% endif %}
-      </tr>
-      {% else %}<tr><td colspan="7" class="muted">Keine Konten gemeldet (Agent ab 0.3.0).</td></tr>{% endfor %}
-    </table>
-  </div>
+  {% macro where(u, op) %}
+    {% set rest = [] %}{% for o in (account_elsewhere or {}).get(u.name) or [] %}{% if op == 'delete' or o.locked != (op == 'lock') %}{% set _ = rest.append((o.host_id, o.hostname)) %}{% endif %}{% endfor %}
+    <input type="hidden" name="name" value="{{ u.name }}"><input type="hidden" name="op" value="{{ op }}">
+    {% if rest %}<div class="dfield"><span class="dlabel">Auch auf</span>{{ m.picklist('host_ids', rest, [], 'Maschine suchen …') }}</div>{% endif %}
+  {% endmacro %}
+  {% if can('operator') %}
+  {% for u in accounts %}{% if not u.system and u.name != 'root' and not u.busy and not u.gone %}
+  {% if u.locked %}{% call m.drawer('dlg-acc-' ~ loop.index, u.name ~ ' entsperren', host.hostname, '/hosts/' ~ host.id ~ '/account', submit='Entsperren') %}
+    <p class="mt-0">Die Anmeldung geht danach wieder wie vor dem Sperren.</p>{{ where(u, 'unlock') }}{% endcall %}
+  {% else %}{% call m.drawer('dlg-acc-' ~ loop.index, u.name ~ ' sperren', host.hostname, '/hosts/' ~ host.id ~ '/account', submit='Sperren', danger=true) %}
+    <p class="mt-0">Keine Anmeldung mehr mit Passwort oder SSH-Schlüssel. Dateien, Gruppen und Schlüssel bleiben; laufende Sitzungen enden nicht.</p>{{ where(u, 'lock') }}{% endcall %}{% endif %}
+  {% call m.drawer('dlg-del-' ~ loop.index, u.name ~ ' löschen', host.hostname, '/hosts/' ~ host.id ~ '/account', submit='Löschen', danger=true) %}
+    <p class="mt-0">Das Konto wird entfernt. Rückgängig machen geht nicht – sperren schon.</p>{{ where(u, 'delete') }}
+    <label class="check"><input type="checkbox" name="remove_home" value="1"> Home-Verzeichnis {{ u.home }} mit allen Dateien löschen</label>{% endcall %}
+  {% endif %}{% endfor %}{% endif %}
+  {% if accounts|selectattr('busy')|list %}<meta name="sc-refresh" content="5">{% endif %}
 
 {% elif tab == 'network' %}
   {% set net = host.facts.net or {} %}

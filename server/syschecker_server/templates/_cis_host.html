@@ -89,7 +89,8 @@
   <h3 style="font-size:14px;margin:16px 0 4px">Ausnahme</h3>
   {% if r.mine.excepted and r.mine.exception.scope == 'host' %}
     <form method="post" action="/hosts/{{ host.id }}/cis/exception"><input type="hidden" name="rule" value="{{ r.id }}"><input type="hidden" name="show" value="{{ cis_show }}"><input type="hidden" name="remove" value="1">
-      <button class="secondary" type="submit">Ausnahme für {{ host.hostname }} aufheben</button></form>
+      <p class="mt-0">Ausgenommen auf {{ host.hostname }}.</p>
+      <div class="form-actions"><button type="button" class="secondary" data-close>Schließen</button><button type="submit">Ausnahme aufheben</button></div></form>
   {% elif r.mine.excepted %}
     <p class="muted fs-13">Gilt für alle Hosts – aufheben unter Sicherheit → CIS-Abgleich → Ausnahmen.</p>
   {% else %}
@@ -97,7 +98,7 @@
       <input type="hidden" name="rule" value="{{ r.id }}"><input type="hidden" name="show" value="{{ cis_show }}">
       <label class="field">Begründung<input name="reason" required minlength="3" placeholder="z. B. AIDE ersetzt durch Wazuh-FIM"></label>
       {% if can('admin') %}<label style="display:inline-flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" name="all" value="1"> für alle Hosts (Admin)</label>{% endif %}
-      <button type="submit" style="align-self:flex-start">Ausnahme eintragen</button>
+      <div class="form-actions"><button type="button" class="secondary" data-close>Schließen</button><button type="submit">Ausnahme eintragen</button></div>
     </form>
   {% endif %}
   {% endif %}

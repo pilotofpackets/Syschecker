@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.37"
+AGENT_VERSION = "0.11.38"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1797,6 +1797,11 @@ def _login_uid_min() -> int:
     return 1000
 
 
+def _account_expired(shadow: list) -> bool:
+    """Konto gesperrt: Ablaufdatum (Tage seit 1970) erreicht – dann geht auch der SSH-Schlüssel nicht mehr."""
+    return len(shadow) > 7 and shadow[7].isdigit() and int(shadow[7]) * 86400 <= time.time()
+
+
 def get_users(root: str = "/") -> list:
     def path(p):
         return os.path.join(root, p.lstrip("/"))
@@ -1813,10 +1818,11 @@ def get_users(root: str = "/") -> list:
         parts = line.split(":")
         if len(parts) >= 3 and parts[2].isdigit():
             gid_name[int(parts[2])] = parts[0]
-    shadow = {}
+    shadow, disabled = {}, {}
     for line in read_file(path("/etc/shadow")).splitlines():
         parts = line.split(":")
         if len(parts) >= 2:
+            disabled[parts[0]] = _account_expired(parts)
             pw = parts[1]
             shadow[parts[0]] = "empty" if pw == "" else "locked" if pw.startswith(("!", "*")) else "set"
     sudo_users, sudo_groups = parse_sudoers_principals(read_file(path("/etc/sudoers")))
@@ -1852,6 +1858,7 @@ def get_users(root: str = "/") -> list:
             "login": login_shell,
             "admin": uid == 0 or name in sudo_users or bool(groups & admin_groups),
             "password": shadow.get(name, "unknown"),
+            "disabled": disabled.get(name),
             "ssh_keys": keys,
         })
     return users
@@ -3314,7 +3321,9 @@ def edit_user(params: dict, root: str = "/", run_cmd=None) -> tuple:
         if shell:
             log_lines.append("Shell: %s" % shell)
         sh = _shadow_fields(root, name)
-        if sh and len(sh) > 7 and sh[7] == "1":        # von syschecker gesperrt (Ablaufdatum 1970) -> entsperren
+        only_unlock = pw_mode == "keep" and sudo is None and not (keys or remove_fps or shell or groups)
+        # von syschecker gesperrt (Ablaufdatum 1970) oder ausdrücklich entsperrt (nichts anderes verlangt)
+        if sh and ((len(sh) > 7 and sh[7] == "1") or (only_unlock and _account_expired(sh))):
             run_(["usermod", "-e", "", name])
             if pw_mode == "keep":
                 run_(["usermod", "-U", name])
@@ -3428,7 +3437,7 @@ def remove_user(params: dict, root: str = "/", run_cmd=None) -> tuple:
         rc, out, err = run_(["usermod", "-L", "-e", "1", name])
         if rc != 0:
             return rc, "", err
-        return 0, ("Benutzer %s gesperrt (Passwort und SSH-Key-Anmeldung). Wieder freigeben: Benutzer bearbeiten.\n"
+        return 0, ("Benutzer %s gesperrt (Passwort und SSH-Key-Anmeldung). Wieder freigeben: Benutzer entsperren.\n"
                    % name), ""
     cmd = ["userdel"] + (["-r"] if params.get("remove_home") else []) + [name]
     rc, out, err = run_(cmd)

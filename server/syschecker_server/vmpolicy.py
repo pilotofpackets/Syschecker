@@ -155,11 +155,12 @@ def live_check(db: Database, client, vm: dict) -> None:
         raise Skip("ist eine Test-VM des Wiederherstellungstests")
 
 
-def _record(db: Database, pid: int, vm: dict, ok: bool, message: str, seconds: float, sizes: dict) -> None:
+def _record(db: Database, pid: int, vm: dict, ok: bool, message: str, seconds: float | None = None,
+            sizes: dict | None = None) -> None:
     db.execute("INSERT INTO vm_policy_runs(policy_id, ts, vm, ok, message, duration, uploaded, total) "
                "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                (pid, now(), f"{vm['cluster']}/{vm['vmid']} {vm['name'] or ''}".strip(), 1 if ok else 0, message[:500],
-                round(seconds), sizes.get("uploaded"), sizes.get("total")))
+                None if seconds is None else round(seconds), (sizes or {}).get("uploaded"), (sizes or {}).get("total")))
 
 
 TASK_KINDS = {"backup": "vm_backup_plan", "snapshot": "vm_snapshot_plan", "restore_test": "vm_restore_test"}

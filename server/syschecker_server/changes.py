@@ -100,11 +100,11 @@ def start(db: Database, title: str, note: str, actions: dict, hosts: list[dict],
             profile_names = {u["name"] for u in hostplan.profile_users(db.get_profile(host.get("profile") or ""))}
             for op in actions["users"]:
                 text = f"Benutzer {op['name']}: {hostplan.USER_ACTIONS[op['action']]}"
-                if op["action"] != "edit" and op["name"] in profile_names:
+                if op["action"] in ("delete", "delete_home") and op["name"] in profile_names:
                     text += " – steht im Profil, der Soll/Ist-Vergleich meldet ihn dort weiter als fehlend"
                 item("users", db.create_job(host["id"], op["job"], op["params"], created_by=user, immediate=True), text)
             changes_pw = {op["name"]: op.get("ssh_password") for op in actions["users"]
-                          if op.get("ssh_password") is not None or op["action"] != "edit"}
+                          if op.get("ssh_password") is not None or op["action"] in ("delete", "delete_home")}
             if changes_pw:
                 last = db.one("SELECT params_json FROM jobs WHERE host_id = ? AND type = 'ssh_password' "
                               "AND status != 'cancelled' ORDER BY id DESC LIMIT 1", (host["id"],))
@@ -121,7 +121,9 @@ def start(db: Database, title: str, note: str, actions: dict, hosts: list[dict],
                         job = db.create_job(host["id"], "ssh_password",
                                             {"mode": "users", "users": users} if users else {"mode": "off"},
                                             created_by=user, immediate=True)
-                        item("users", job, "SSH mit Passwort: " + (", ".join(users) or "für niemanden"))
+                        gone, left = [n for n in base if n not in users], ", ".join(users) or "niemanden"
+                        item("users", job, f"SSH mit Passwort: Freigabe für {', '.join(gone)} entfernt, erlaubt für {left}"
+                             if gone else f"SSH mit Passwort: erlaubt für {left}")
             if actions["save_desired"] and plan is not None:
                 plan_users = list(plan.get("users") or [])
                 for op in actions["users"]:

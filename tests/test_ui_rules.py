@@ -113,3 +113,20 @@ def test_no_plain_text_links(path):
     for script in re.findall(r"<script\b.*?</script>", src, re.S):
         for tag in re.findall(r"<a\b[^>]*>", script):
             assert BUTTON_LIKE.search(tag), tag
+
+
+# Fenster (Seitenpanels): Abbrechen und Speichern stehen in einer Fußzeile am unteren Rand, Abbrechen immer links davon.
+WINDOW = re.compile(r"\{% call m\.open_panel\(.*?\{% endcall %\}|<dialog\b.*?</dialog>", re.S)
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
+def test_windows_keep_their_buttons_at_the_bottom(path):
+    for w in WINDOW.findall(path.read_text(encoding="utf-8")):
+        if "caller()" in w:                                     # Bausteine in _macros.html bringen die Fußzeile mit
+            continue
+        feet = re.findall(r'<div class="(?:form-actions|drawer-foot)".*?</div>', w, re.S)
+        rest = re.sub(r'<div class="(?:form-actions|drawer-foot)".*?</div>|<form method="get".*?</form>', "", w, flags=re.S)
+        assert 'type="submit"' not in rest, f"Knopf zum Absenden außerhalb der Fußzeile: {w[:90]}"
+        for foot in feet:
+            last = re.findall(r"<button\b[^>]*>", foot)
+            assert "data-close" not in last[-1] or len(last) == 1, f"Abbrechen gehört links neben Speichern: {w[:90]}"

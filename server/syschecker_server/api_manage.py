@@ -500,7 +500,7 @@ class ChangeRequest(BaseModel):
     role: str = ""                     # zusätzlich nur server oder client
     time: dict[str, Any] | None = None  # {"ntp_servers": "0.de.pool.ntp.org", "timezone": "Europe/Berlin"}
     dns: dict[str, Any] | None = None   # {"dns": "10.0.0.53", "search": "firma.lan"}
-    users: list[dict[str, Any]] | None = None   # wie user_edit/user_remove: {"name", "action": edit|lock|delete, …}
+    users: list[dict[str, Any]] | None = None   # wie user_edit/user_remove: {"name", "action": edit|lock|unlock|delete, …}
     save_desired: bool = False         # auch im Soll-Zustand (Bauplan) hinterlegen
 
 

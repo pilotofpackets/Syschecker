@@ -58,9 +58,8 @@
         <span class="lbl">Zusätzliche Pakete</span><div class="ctl" style="max-width:none">{{ m.pkg_picker('packages', t.packages, pkg_groups(request)) }}</div>
       </div>
     </section>
-    <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button>
-      {% if tpl %}<button type="submit" class="link-btn danger" formaction="/vm-templates/{{ tpl.id }}/delete" formnovalidate data-confirm="Vorlage {{ tpl.title }} löschen? Bestehende VMs bleiben.">Vorlage löschen</button>{% endif %}
-      <span class="spacer" style="flex:1"></span><button type="submit">{{ 'Speichern' if tpl else 'Vorlage anlegen' }}</button></div>
+    <div class="form-actions">{% if tpl %}<button type="submit" class="link-btn danger" formaction="/vm-templates/{{ tpl.id }}/delete" formnovalidate data-confirm="Vorlage {{ tpl.title }} löschen? Bestehende VMs bleiben.">Vorlage löschen</button>{% endif %}
+      <span class="spacer" style="flex:1"></span><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">{{ 'Speichern' if tpl else 'Vorlage anlegen' }}</button></div>
   </form>
 <script>
 // Andere Umgebung gewählt: Templates, Nodes, Storages und Bridges dieser Umgebung nachladen

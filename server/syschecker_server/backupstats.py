@@ -76,9 +76,6 @@ class Forecast:
         self.disks = sum(weights)
         self.took = self.planned = 0.0           # erfolgreiche VMs dieses Laufs: gemessen und erwartet
 
-    def seconds(self, i: int) -> float | None:
-        return self.expected[i] if self.known else None
-
     def done(self, i: int, seconds: float) -> None:
         self.took += seconds
         self.planned += self.expected[i]
