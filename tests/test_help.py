@@ -26,7 +26,7 @@ def test_every_menu_entry_has_help(web):
 
 
 def test_key_for_prefixes():
-    assert helpcontent.key_for("/") == "/"
+    assert helpcontent.key_for("/") == helpcontent.key_for("/servers") == "/servers"
     assert helpcontent.key_for("/hosts/12") == "/hosts/"
     assert helpcontent.key_for("/jobs/5") == "/jobs"
     assert helpcontent.key_for("/settings/backup/download") == "/settings/backup"

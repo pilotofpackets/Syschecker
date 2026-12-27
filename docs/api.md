@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**465 Endpunkte.**
+**466 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -315,6 +315,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | admin | VM samt Festplatten und Snapshots löschen (läuft sie, wird sie erst gestoppt). confirm_name = Name der VM. |
 | GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | viewer | Details einer VM: Status, Snapshots, Backups, Guest-Agent-Infos, Ping, Host und Bauplan. |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/actions` | operator | Vm Action |
+| PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/adopted` | operator | VM ohne Agent in der Serverliste führen oder wieder herausnehmen; an der VM selbst ändert sich nichts. |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/backup` | operator | Einmalige Sicherung per vzdump: mit ``target1_id`` an dieses Sicherungsziel (auch extern, z. B. Restic auf der Storage Box; optional ``target2_id`` zusätzlich), sonst auf den Backup-Storage der Umgebung (Standard: erster |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/guest` | operator | Guest-Agent-Infos jetzt lesen – nur lesend, daher auch für fremde VMs. |
 | PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/ip` | operator | Set Ip |

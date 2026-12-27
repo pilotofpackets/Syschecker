@@ -155,6 +155,7 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
 
 - **Mehrere Umgebungen** (Standorte, Cluster), gekennzeichnet als Produktion, Test oder Entwicklung; Cluster mit
   Ausweich-Adressen, Cluster-CA, gepinnte Fingerprints.
+- **Alarm, wenn eine VM unerwartet aus ist** – auch ohne Agent; solche VMs lassen sich in die Serverliste übernehmen.
 - **VMs im Blick und steuern** – auch ohne Agent: Status, CPU, RAM, Disk, Node, Snapshots, Backups; starten,
   herunterfahren, neu starten, löschen, neu aufsetzen; Snapshots anlegen, löschen, zurücksetzen.
 - **Sicherheitsnetz:** Snapshot vor jedem Update (wartet, wenn die VM gesperrt ist), Backup vor dem Neu-Aufsetzen,

@@ -36,7 +36,7 @@ GiB = 1 << 30
 # Seite -> (Datei, Pfad, Beschreibung); Pfade mit {host}/{client} werden ersetzt
 PAGES = [
     ("01-dashboard", "/dashboard", "Übersicht: Lage der Flotte"),
-    ("02-server", "/", "Maschinen: Server mit Zustand, Updates, Lücken"),
+    ("02-server", "/servers", "Maschinen: Server mit Zustand, Updates, Lücken"),
     ("03-host", "/hosts/{host}", "Eine Maschine: Zustand, Schnellaktionen, Reiter"),
     ("04-host-updates", "/hosts/{host}?tab=updates", "Updates einer Maschine"),
     ("05-host-leistung", "/hosts/{host}?tab=perf", "Verläufe: CPU, RAM, Platte, Antwortzeit"),

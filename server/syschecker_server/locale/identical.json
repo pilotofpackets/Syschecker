@@ -1,4 +1,6 @@
 [
+ "#hosts tbody tr, #agentless .rl-row",
+ "Ping {0} ms",
  "/addresses?network={network}",
  "https://ipam.firma.lan",
  "git checkout {0}",

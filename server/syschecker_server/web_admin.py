@@ -110,4 +110,4 @@ def pending_action(pid: str, action: str, user: str = Depends(web_role("admin"))
         raise HTTPException(status_code=404)
     if host_id:
         return redirect(f"/hosts/{host_id}", msg=f"{hostname} freigegeben – Inventar folgt in wenigen Sekunden")
-    return redirect("/", msg=f"Registrierung von {hostname} abgelehnt")
+    return redirect("/servers", msg=f"Registrierung von {hostname} abgelehnt")

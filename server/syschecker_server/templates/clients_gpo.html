@@ -44,7 +44,7 @@ auch auf Rechnern, die heute aus sind (beim nächsten Start). syschecker braucht
   <p>{% if cfg.ad_auto_approve %}<span class="badge ok">automatisch</span> Ein Client wird sofort aufgenommen, wenn sein Computerkonto <strong>aktiviert im AD</strong> steht
     ({% if can('admin') %}<a class="ref" href="/settings/discovery">AD-Abgleich</a>{% else %}AD-Abgleich{% endif %} muss eingerichtet sein) und er sich aus einem <strong>Client-Netz</strong> meldet
     (<a class="ref" href="/clients">Clients → Einstellungen</a>; VPN-Adressbereich dort mit eintragen).
-    Alle anderen warten unter <a class="ref" href="/">Übersicht</a> auf eine Freigabe.{% else %}<span class="badge">aus</span> Jede Registrierung über das Client-Token wartet auf eine Freigabe durch einen Admin. Einschalten unter <a class="ref" href="/clients">Clients → Einstellungen</a>.{% endif %}</p>
+    Alle anderen warten unter <a class="ref" href="/servers">Übersicht</a> auf eine Freigabe.{% else %}<span class="badge">aus</span> Jede Registrierung über das Client-Token wartet auf eine Freigabe durch einen Admin. Einschalten unter <a class="ref" href="/clients">Clients → Einstellungen</a>.{% endif %}</p>
 </div>
 
 <div class="panel">

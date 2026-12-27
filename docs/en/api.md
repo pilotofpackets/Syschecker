@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**465 endpoints.**
+**466 endpoints.**
 
 ## Agents and setup
 
@@ -315,6 +315,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | admin | Delete a VM including disks and snapshots (if it is running, it is stopped first). confirm_name = name of the VM. |
 | GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | viewer | Details of a VM: status, snapshots, backups, guest agent info, ping, host and blueprint. |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/actions` | operator | Vm Action |
+| PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/adopted` | operator | Keep a VM without agent in the server list or take it out again; nothing changes on the VM itself. |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/backup` | operator | One-off backup via vzdump: with ``target1_id`` to this backup target (external too, e.g. Restic on a storage box; optionally ``target2_id`` in addition), otherwise to the environment's backup storage (default: first back |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/guest` | operator | Read guest agent info now – read-only, therefore also for foreign VMs. |
 | PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/ip` | operator | Set Ip |

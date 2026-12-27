@@ -120,6 +120,8 @@ def sync_cluster(db: Database, cluster: dict, details: bool = False, client=None
     for vmid in gone:
         db.execute("DELETE FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", (cluster["id"], vmid))
     link(db)
+    from . import vmwatch
+    vmwatch.check(db, cluster, client, known, now())
     return len(seen)
 
 
@@ -337,6 +339,17 @@ def vm_for_host(db: Database, host_id: str) -> dict | None:
     row = _decorate(row, backuptargets.last_backups(db))
     row["stage"] = proxmox.stage_of(proxmox.get_cluster(db, row["cluster_id"]) or {}, row.get("node") or "")
     return row
+
+
+def set_adopted(db: Database, cluster_id: int, vmid: int, on: bool) -> None:
+    """VM ohne Agent in der Serverliste führen (oder wieder herausnehmen). An der VM selbst ändert sich nichts."""
+    db.execute("UPDATE proxmox_vms SET adopted = ? WHERE cluster_id = ? AND vmid = ? AND template = 0",
+               (1 if on else 0, cluster_id, vmid))
+
+
+def without_agent(rows: list[dict]) -> list[dict]:
+    """Echte VMs ohne Agent, die sich in die Serverliste übernehmen lassen."""
+    return [v for v in rows if not v["template"] and not v["host_id"] and not v.get("moved_to")]
 
 
 def get_vm(db: Database, cluster_id: int, vmid: int) -> dict | None:

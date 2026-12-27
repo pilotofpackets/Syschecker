@@ -29,7 +29,7 @@
                                    ("Betrieb", [("Bereitschaft & Alarme", "/oncall", "viewer")]),
                                    ("Hilfe", [("Hilfe & erste Schritte", "/help", "viewer")])], false),
     ("Maschinen", "viewer", [
-        ("Alle Maschinen", [("Server", "/", "viewer"), ("Clients", "/clients", "viewer"), ("Inventar", "/inventory", "viewer")]),
+        ("Alle Maschinen", [("Server", "/servers", "viewer"), ("Clients", "/clients", "viewer"), ("Inventar", "/inventory", "viewer")]),
         ("Ordnen", [("Gruppen", "/groups", "viewer"), ("Teams", "/teams", "viewer")]),
         ("Anwendungen", [("Git-Projekte (pull, Startskript)", "/git", "viewer")]),
         ("Zustand", [("Betriebszustand (Speicher, Dienste, Last)", "/health", "viewer"),
@@ -65,7 +65,7 @@
                     ("Einrichtung (Schritt für Schritt)", "/setup", "admin")])], true),
   ] %}
   {% macro is_active(href) -%}
-    {{- 'active' if (href == '/' and (path == '/' or path.startswith('/hosts'))) or (href == '/settings' and path == '/settings')
+    {{- 'active' if (href == '/servers' and (path == '/servers' or path.startswith('/hosts'))) or (href == '/settings' and path == '/settings')
         or (href not in ('/', '/settings') and path.startswith(href)) -}}
   {%- endmacro %}
   <button type="button" class="iconbtn nav-toggle" id="nav-toggle" aria-controls="mainnav" aria-expanded="false" aria-label="Menü öffnen"><span class="burger" aria-hidden="true"></span>Menü</button>

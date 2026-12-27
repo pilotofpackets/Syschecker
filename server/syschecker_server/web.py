@@ -608,7 +608,14 @@ def logout(request: Request, db: Database = Depends(get_db)):
 SERVERS = "host_id NOT IN (SELECT id FROM hosts WHERE role = 'client')"     # Dashboard-Zahlen nur für Server
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/")
+def home(request: Request):
+    """Startseite: die Serverliste unter ihrer eigenen Adresse."""
+    query = request.url.query
+    return RedirectResponse("/servers" + (f"?{query}" if query else ""), status_code=302)
+
+
+@router.get("/servers", response_class=HTMLResponse)
 def dashboard(request: Request, user: str = Depends(require_web_user), db: Database = Depends(get_db),
               settings=Depends(get_settings)):
     now = int(time.time())
@@ -650,12 +657,16 @@ def dashboard(request: Request, user: str = Depends(require_web_user), db: Datab
         "git_behind": sum(git_behind.values()),
         "git_projects": db.one("SELECT COUNT(*) AS n FROM git_projects")["n"],
     }
-    from . import clients
+    from . import clients, vms
+    agentless = vms.without_agent(vms.list_vms(db))
+    adopted = [v for v in agentless if v["adopted"]]
+    stats["adopted"] = len(adopted)
+    stats["adopted_down"] = sum(1 for v in adopted if v["down_alert"] or v["ping_alert"])
     setup = None
     if not hosts and (current_user(request) or {}).get("role") == "admin":
         from . import setupwizard
         setup = setupwizard.banner(db, settings, user)
-    return render(request, "dashboard.html", hosts=hosts, stats=stats, setup=setup,
+    return render(request, "dashboard.html", hosts=hosts, stats=stats, setup=setup, agentless=agentless, adopted=adopted,
                   client_stats=clients.stats(db, settings.offline_after),
                   pending=db.list_pending())
 
@@ -744,7 +755,7 @@ def bulk_job(request: Request, target: str = Form(...), type: str = Form(...), p
              packages: str = Form(""), pkg_pick: list[str] = Form([]), security_only: str = Form(""),
              immediate: str = Form(""), role: str = Form(""), back: str = Form("/"),
              user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
-    back = back if back in ("/", "/clients", "/jobs") else "/jobs"
+    back = back if back in ("/", "/servers", "/clients", "/jobs") else "/jobs"
     if back == "/jobs":
         back = "/jobs#dlg-bulk"
     type, fixed = _bulk_type(type)
@@ -1709,7 +1720,7 @@ def host_delete(host_id: str, delete_vm: str = Form(""), confirm_name: str = For
         msg = f"Host {host['hostname']} entfernt und VM {vm['vmid']} ({vm['name']}) in Proxmox gelöscht"
     db.delete_host(host_id)
     db.audit(user, "host.delete", host["hostname"])
-    return redirect("/", msg=msg)
+    return redirect("/servers", msg=msg)
 
 
 # --------------------------------------------------------------------------

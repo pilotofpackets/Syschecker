@@ -14,6 +14,7 @@ import re
 import threading
 import time
 from datetime import datetime
+from urllib.parse import quote
 
 from . import backupstats, backuptargets, proxmox, restoretest, runlock, staging, storagebox, targetspace, tasks
 from .db import Database, now
@@ -155,6 +156,15 @@ def live_check(db: Database, client, vm: dict) -> None:
         raise Skip("ist eine Test-VM des Wiederherstellungstests")
 
 
+def _is_running(client, vm: dict) -> bool | None:
+    """Läuft die VM gerade? None, wenn Proxmox es nicht sagt."""
+    try:
+        st = client.request("GET", f"/nodes/{quote(vm['node'])}/{vm.get('kind') or 'qemu'}/{int(vm['vmid'])}/status/current")
+    except proxmox.ProxmoxError:
+        return None
+    return str((st or {}).get("status")) == "running"
+
+
 def _record(db: Database, pid: int, vm: dict, ok: bool, message: str, seconds: float | None = None,
             sizes: dict | None = None) -> None:
     db.execute("INSERT INTO vm_policy_runs(policy_id, ts, vm, ok, message, duration, uploaded, total) "
@@ -236,6 +246,7 @@ def _run(db: Database, p: dict, client_for, tid: int, numbers: list[str]) -> tup
             client = client_for(vm)
             live_check(db, client, vm)
             proxmox.locate(db, vm, client)
+            was_running = _is_running(client, vm)
             if p["kind"] == "backup":
                 msg = "gesichert auf " + " und ".join(_backup(db, client, vm, p, progress=progress, free=free,
                                                                  sizes=sizes))
@@ -257,6 +268,9 @@ def _run(db: Database, p: dict, client_for, tid: int, numbers: list[str]) -> tup
                     client.wait_task(vm["node"], upid, timeout=1800)
                     removed.append(s["name"])
                 msg = f"Snapshot {name}" + (f", {len(removed)} alte entfernt" if removed else "")
+            if was_running and _is_running(client, vm) is False:
+                tasks.log_line(db, tid, f"VM {vm['vmid']}: WARNUNG – lief vorher und ist jetzt aus. Hat sie niemand "
+                                        "ausgeschaltet, meldet syschecker das in Kürze.")
             seconds = time.time() - began
             _record(db, p["id"], vm, True, msg, seconds, sizes)
             tasks.log_line(db, tid, f"VM {vm['vmid']}: OK nach {backupstats.took(seconds)} – {msg}")

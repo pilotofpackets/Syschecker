@@ -50,6 +50,8 @@ DEFAULTS = {
 # Entwarnung -> schließt offene Alarme dieser Arten auf demselben Host
 RESOLVES = {"online": ("offline",), "container_recovered": ("container_problem",),
             "health_recovered": ("disk_full", "unit_failed", "resources")}
+# VMs ohne Agent haben keine Maschine in syschecker: Entwarnung findet ihren Alarm über die VM am Anfang des Titels
+RESOLVES_VM = {"vm_running": ("vm_stopped", " läuft wieder"), "vm_reachable": ("vm_unreachable", " wieder erreichbar")}
 NTFY_RE = re.compile(r"^https?://[^\s/]+/[A-Za-z0-9_-]{1,64}$")
 
 
@@ -276,6 +278,8 @@ def delete_override(db: Database, oid: int, actor: str) -> bool:
 # --------------------------------------------------------------------------
 
 def _key(kind: str, host: dict | None, title: str) -> str:
+    if any(kind == opened for opened, _ in RESOLVES_VM.values()):     # Nummern gehören hier zum Namen der VM
+        return f"{kind}::{title[:160]}"
     return f"{kind}:{(host or {}).get('id') or ''}:{re.sub(r'[0-9]+([.,][0-9]+)?', '#', title)[:160]}"
 
 
@@ -293,6 +297,13 @@ def on_event(db: Database, kind: str, severity: str, title: str, body: str, host
         for a in db.query("SELECT id FROM alerts WHERE status != 'resolved' AND host_id = ? AND kind IN (%s)"
                           % ",".join("?" * len(RESOLVES[kind])), (host["id"], *RESOLVES[kind])):
             resolve(db, a["id"], "", auto=f"Entwarnung: {title}")
+        return None
+    if kind in RESOLVES_VM:
+        opened, suffix = RESOLVES_VM[kind]
+        vm = title.removesuffix(suffix) + " "
+        for a in db.query("SELECT id, title FROM alerts WHERE status != 'resolved' AND kind = ?", (opened,)):
+            if a["title"].startswith(vm):
+                resolve(db, a["id"], "", auto=f"Entwarnung: {title}")
         return None
     if kind not in alert_kinds(cfg):
         return None

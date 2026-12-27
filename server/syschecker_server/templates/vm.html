@@ -178,6 +178,9 @@
       {% else %}<div class="info-val muted">kein Ping – keine IP bekannt</div>
       <div class="info-hint">{% if vm.kind == 'qemu' %}QEMU-Guest-Agent in der VM installieren oder die IP eintragen.{% else %}Die IP kommt aus dem laufenden Container oder wird eingetragen.{% endif %}</div>{% endif %}</dd>
       {% if can('operator') %}<div class="info-act"><button type="button" class="small secondary" data-open="dlg-ip">{{ 'IP ändern' if vm.ip_manual else 'IP eintragen' }}</button></div>{% endif %}</div>{% endif %}
+    {% if not host and not vm.template %}<div class="info-row"><dt>Serverliste</dt><dd><div class="info-val{{ ' muted' if not vm.adopted }}">{{ 'wird ohne Agent geführt' if vm.adopted else 'nicht übernommen' }}</div>
+      <div class="info-hint">Geht sie unerwartet aus, kommt in beiden Fällen eine Meldung.</div></dd>
+      {% if can('operator') %}<div class="info-act"><form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/adopt"><input type="hidden" name="on" value="{{ '0' if vm.adopted else '1' }}"><button type="submit" class="small secondary">{{ 'Herausnehmen' if vm.adopted else 'Übernehmen' }}</button></form></div>{% endif %}</div>{% endif %}
     <div class="info-row"><dt>Betriebssystem</dt><dd><div class="info-val">{{ m.os_badge(vm.ostype, vm.kind, vm.os_name) }}</div>
       {% if vm.kind == 'qemu' and not vm.os_name %}<div class="info-hint">{% if vm.ostype in (none, '', 'other') %}In Proxmox ist kein Betriebssystem ausgewählt.{% else %}laut Einstellung in Proxmox (<span class="mono">{{ vm.ostype }}</span>){% endif %}</div>{% endif %}</dd></div>
     {% if vm.details_at %}<div class="info-row"><dt>CPU-Typ</dt><dd><div class="info-val"><span class="mono">{{ vm.cputype or 'Standard (Proxmox)' }}</span></div>

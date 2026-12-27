@@ -1525,6 +1525,10 @@ class Database:
         ("proxmox_vms", "ping_ok_at", "INTEGER"),
         ("proxmox_vms", "ping_checked_at", "INTEGER"),
         ("proxmox_vms", "ping_alert", "INTEGER NOT NULL DEFAULT 0"),
+        ("proxmox_vms", "adopted", "INTEGER NOT NULL DEFAULT 0"),     # ohne Agent in der Serverliste geführt
+        ("proxmox_vms", "down_since", "INTEGER"),                    # lief und ist seitdem aus (vmwatch.py)
+        ("proxmox_vms", "down_alert", "INTEGER NOT NULL DEFAULT 0"),  # 1 = unerwartet, gemeldet
+        ("proxmox_vms", "down_note", "TEXT NOT NULL DEFAULT ''"),     # wer sie ausgeschaltet hat bzw. was gleichzeitig lief
         ("jobs", "note", "TEXT"),                     # Beschreibung (z. B. bei Fix-Entwürfen)       # Adresse, über die der Agent den Server erreicht
         ("hosts", "container_count", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "container_problems", "INTEGER NOT NULL DEFAULT 0"),

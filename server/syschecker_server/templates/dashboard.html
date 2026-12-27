@@ -15,6 +15,7 @@
         {{ m.action_link('linux', '🐧', 'Linux', 'Einzeiler für bestehende Server', '/provisioning#existing', 'operator') }}
         {{ m.action_link('win', '⊞', 'Windows Server', 'Agent per PowerShell installieren', '/settings/windows/agent', 'admin') }}
         {{ m.action_link('find', '＋', 'Neuer Server', 'per Bauplan: Proxmox-VM, USB oder PXE', '/plans/new', 'operator') }}
+        {% if agentless and can('operator') %}<button type="button" class="action-btn" data-open="dlg-agentless"><span class="action-icon find">▦</span><span class="action-text"><strong>Ohne Agent</strong><small>VM aus Proxmox übernehmen</small></span><span class="action-arrow">›</span></button>{% endif %}
         {{ m.action_link('find', '⌕', 'Gefundene Geräte', 'Rechner ohne Agent (AD, DHCP)', '/discovery?filter=unmanaged') }}
       </div></details>
   </div>
@@ -45,6 +46,7 @@
     {{ m.stat(stats.online, 'online', none, 'ok') }}
     {{ m.stat(stats.offline, 'offline', none, 'crit') }}
     {{ m.stat(stats.health_hosts, 'mit Warnungen' if not stats.health_crit else 'mit Warnungen, davon kritisch: ' ~ stats.health_crit, '/health', 'crit' if stats.health_crit else 'warn', 'Platte voll, Dienst ausgefallen, Zertifikat läuft ab, Last …') }}
+    {% if stats.adopted %}{{ m.stat(stats.adopted, 'ohne Agent' if not stats.adopted_down else 'ohne Agent, davon ausgefallen: ' ~ stats.adopted_down, '#agentless', 'crit' if stats.adopted_down else 'plain') }}{% endif %}
     {% if stats.maintenance %}{{ m.stat(stats.maintenance, 'in Wartung', none, 'plain') }}{% endif %}
   </section>
   <section class="stat-col">
@@ -127,10 +129,38 @@
 
 
 {% endif %}
+{% if adopted %}
+<div class="panel" id="agentless">
+  <div class="toolbar"><h2 class="m-0">Ohne Agent</h2>
+    {% if can('operator') %}<button type="button" class="secondary" data-open="dlg-agentless">Auswählen</button>{% endif %}</div>
+  <div class="rowlist" style="--rl-cols: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr)">
+    {% for v in adopted %}{% set vs = VM_STATUS.get(v.status, (v.status or 'unbekannt', 'warn')) %}
+    <div class="rl-row">
+      <div class="rl-main"><div class="rl-title"><a href="/vms/{{ v.cluster_id }}/{{ v.vmid }}">{{ v.name or v.vmid }}</a></div>
+        <div class="rl-sub">{{ m.os_badge(v.ostype, v.kind, v.os_name) }}</div></div>
+      <div class="rl-main"><div><span class="badge {{ 'crit' if v.down_alert else vs[1] }}">{{ vs[0] }}</span>{% if v.down_alert %} <span class="badge crit">unerwartet</span>{% endif %}</div>
+        <div class="rl-sub">{% if v.status == 'running' %}{% if v.uptime %}seit {{ v.uptime|duration }}{% endif %}{% elif v.down_since %}seit {{ v.down_since|dt }}{% endif %}</div></div>
+      <div class="rl-main"><div class="mono">{{ v.ips[0].ip if v.ips else '–' }}</div>
+        <div class="rl-sub">{% if v.status != 'running' %}{% elif v.ping_ms is not none %}Ping {{ v.ping_ms }} ms{% elif v.ping_alert %}<span class="badge crit">antwortet nicht mehr</span>{% elif not v.ips %}kein Ping – keine IP bekannt{% endif %}</div></div>
+      <div class="rl-main"><div>{{ v.cluster }} / {{ v.node }}</div>
+        <div class="rl-sub">{% if v.last_backup %}Backup {{ v.last_backup.time|ago }}{% else %}kein Backup{% endif %}</div></div>
+    </div>{% endfor %}
+  </div>
+</div>
+{% endif %}
+{% if agentless and can('operator') %}
+{% call m.drawer('dlg-agentless', 'Ohne Agent übernehmen', 'VMs, auf die kein Agent darf oder soll', action='/servers/agentless') %}
+  <p class="muted m-0">Ausgewählte VMs stehen in der Serverliste – mit Status, Ping und Backup aus Proxmox. An den VMs selbst ändert sich nichts. Updates und Sicherheitslücken sieht syschecker nur mit Agent.</p>
+  <div class="choices mt-12">
+    {% for v in agentless %}<label class="choice"><input type="checkbox" name="vm" value="{{ v.cluster_id }}/{{ v.vmid }}" {{ 'checked' if v.adopted }}>
+      <span><strong>{{ v.name or v.vmid }} ({{ v.vmid }})</strong><small>{{ v.cluster }} / {{ v.node }} · {{ VM_STATUS.get(v.status, (v.status or 'unbekannt', 'warn'))[0] }}</small></span></label>{% endfor %}
+  </div>
+{% endcall %}
+{% endif %}
 <script>
 function filterRows(q) {
   q = q.toLowerCase();
-  document.querySelectorAll('#hosts tbody tr').forEach(function (tr) {
+  document.querySelectorAll('#hosts tbody tr, #agentless .rl-row').forEach(function (tr) {
     tr.style.display = tr.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
   });
 }

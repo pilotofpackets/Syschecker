@@ -34,6 +34,7 @@ MARK = "syschecker-restoretest"
 STORAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,63}$")
 NET_RE = re.compile(r"^net\d+$")
 notifier = None                         # wird in main.py gesetzt
+RAM_RESERVE = 2 * 1024 ** 3           # bleibt auf dem Node mindestens frei (sonst 5 % des Arbeitsspeichers)
 _sleep = time.sleep                     # in Tests ersetzbar
 
 
@@ -129,6 +130,30 @@ def _status(client, node: str, vmid: int) -> str:
     return str((client.request("GET", f"/nodes/{quote(node)}/qemu/{int(vmid)}/status/current") or {}).get("status"))
 
 
+def _memory(cfg: dict, vm: dict) -> int:
+    """Arbeitsspeicher der Test-VM in Byte (neuere Proxmox-Versionen schreiben „current=8192“)."""
+    m = re.search(r"\d+", str(cfg.get("memory") or ""))
+    return int(m.group()) * 1024 ** 2 if m else int(vm.get("maxmem") or 0)
+
+
+def _memory_short(client, node: str, need: int) -> str:
+    """Fehlertext, wenn der Node für die Test-VM zu wenig freien Arbeitsspeicher hat – sonst ''. Ohne diese Prüfung
+    könnte der Kernel des Nodes eine laufende VM beenden, um Platz zu schaffen (OOM-Killer)."""
+    try:
+        mem = (client.request("GET", f"/nodes/{quote(node)}/status") or {}).get("memory") or {}
+    except proxmox.ProxmoxError as e:
+        return f"nicht gestartet: freier Arbeitsspeicher von {node} ist nicht lesbar ({e})"
+    if not mem.get("total") or not need:
+        return ""
+    total = int(mem["total"])
+    free = int(mem["available"]) if mem.get("available") else total - int(mem.get("used") or 0)
+    reserve = max(RAM_RESERVE, total // 20)
+    if free >= need + reserve:
+        return ""
+    return (f"nicht gestartet: Die Test-VM braucht {_gb(need)} Arbeitsspeicher, auf {node} sind {_gb(max(0, free))} frei "
+            f"(davon bleiben {_gb(reserve)} Reserve) – sonst könnten laufende VMs beendet werden")
+
+
 def _agent_ping(client, node: str, vmid: int) -> bool:
     try:
         client.request("POST", f"/nodes/{quote(node)}/qemu/{int(vmid)}/agent/ping", {})
@@ -170,6 +195,11 @@ def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog, d
         log(f"VM {vmid}: neuestes Backup {b['volid']} vom "
             f"{time.strftime('%d.%m.%Y %H:%M', time.localtime(b['time'])) if b.get('time') else '?'}"
             + (f", {_gb(b['size'])}" if b.get("size") else ""))
+    short = _memory_short(client, node, int(vm.get("maxmem") or 0))
+    if short:                                             # vor dem Zurückspielen – sonst wäre die Arbeit umsonst
+        out["message"] = short
+        log(f"VM {vmid}: {short}")
+        return out
     owner = ("restoretest", vm.get("cluster_id"), vmid)
     # Test-VMs bekommen eine Nummer weit oben (900–999), abseits der echten VMs; belegte werden übersprungen
     newid = proxmox.allocate_vmid(client, vm.get("cluster_id"), owner, prefer=TEST_VMIDS)
@@ -209,6 +239,9 @@ def test_vm(client, vm: dict, p: dict, backup: dict | None = None, log=_nolog, d
         hw = _hardware(cfg)
         if hw:
             log(f"VM {vmid}: Hardware wie im Backup – {hw}")
+        short = _memory_short(client, node, _memory(cfg, vm))    # Zurückspielen kann Stunden dauern: noch einmal prüfen
+        if short:
+            raise proxmox.ProxmoxError(short)
         proxmox.start_vm(client, node, newid)
         agent = _agent_enabled(cfg)
         wait = int(p.get("restore_timeout") or 300)
@@ -354,6 +387,11 @@ def test_vm_external(db: Database, client, vm: dict, p: dict, t: dict, log=_nolo
                           f"{host['hostname']} ({host.get('agent_version') or '?'}) kann sie erst ab "
                           f"{FETCH_RAW_MIN_AGENT} zusammensetzen („Nur den Agent aktualisieren“)")
         out["duration"] = int(time.time() - started)
+        return out
+    short = _memory_short(client, node, int(vm.get("maxmem") or 0))
+    if short:                                             # gar nicht erst Gigabytes vom Ziel holen
+        out["message"] = short
+        log(f"VM {vmid}: {short}")
         return out
     storage = t["cfg"]["via_storage"]
     log(f"VM {vmid}: neuester Stand am Ziel „{t['name']}“: {item.get('name') or item.get('id')}"

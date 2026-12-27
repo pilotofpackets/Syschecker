@@ -90,7 +90,7 @@ PAGES: dict[str, Page] = {
                  "When an alert comes in: open it, click “Acknowledge”, fix the problem.")),
         terms=("alert",)),
     # --- Maschinen -------------------------------------------------------------------------------------------
-    "/": P("machines", T("Server", "Servers"),
+    "/servers": P("machines", T("Server", "Servers"),
         T("Alle Server mit ihrem Zustand. Die Farbe am linken Rand sagt alles: grün = in Ordnung, gelb = etwas offen "
           "(z. B. Updates), rot = offline oder kritisch, grau = Wartung.",
           "All servers and their state. The colour at the left edge says it all: green = fine, yellow = something open "
@@ -100,7 +100,11 @@ PAGES: dict[str, Page] = {
                  "Use “Manage” to act on several machines at once (updates, reboot, group …)."),
                T("Neue Maschine: „Server aufnehmen“.", "New machine: “Add server”.")),
         tips=(T("Die Kacheln oben sind Filter – ein Klick zeigt nur die betroffenen Maschinen.",
-                "The tiles at the top are filters – a click shows only the machines affected."),),
+                "The tiles at the top are filters – a click shows only the machines affected."),
+              T("Maschinen, auf die kein Agent darf (Appliances, fremde Systeme): „Server aufnehmen → Ohne Agent“. Sie "
+                "stehen dann mit Status, Ping und Backup aus Proxmox in der Liste.",
+                "Machines that must not run an agent (appliances, third-party systems): “Add server → Without agent”. They "
+                "then appear in the list with status, ping and backup from Proxmox.")),
         terms=("host", "agent", "server_client")),
     "/hosts/": P("machines", T("Eine Maschine", "A machine"),
         T("Alles zu einer Maschine: Zustand, offene Updates, Sicherheit, Software, Leistung und alle Aufträge. Oben "
@@ -627,7 +631,7 @@ FAQ: tuple = (
      T("Maschinen → Server → „Verwalten“ → Maschinen auswählen → „Updates installieren“. Oder Updates & Jobs → Jobs → "
        "„Massenaktion“.",
        "Machines → Servers → “Manage” → select machines → “Install updates”. Or Updates & jobs → Jobs → “Bulk action”."),
-     "/"),
+     "/servers"),
     (T("Wie laufen Updates automatisch?", "How do updates run automatically?"),
      T("Updates & Jobs → Zeitpläne → „Zeitplan“: Aktion „Updates installieren“, nur Sicherheitsupdates, jede Nacht. "
        "Mit einem Wartungsfenster legst du fest, wann Neustarts erlaubt sind.",
@@ -705,9 +709,11 @@ def key_for(path: str) -> str | None:
     """Hilfe-Eintrag zu einem Pfad: genauer Treffer, sonst der längste passende Anfang (``/settings/backup/…``)."""
     if path in PAGES:
         return path
+    if path == "/":                       # Startseite = Serverliste
+        return "/servers"
     best = None
     for key in PAGES:
-        if key != "/" and (path.startswith(key.rstrip("/") + "/") or (key.endswith("/") and path.startswith(key))):
+        if (path.startswith(key.rstrip("/") + "/") or (key.endswith("/") and path.startswith(key))):
             if best is None or len(key) > len(best):
                 best = key
     return best
@@ -718,7 +724,7 @@ def _page(key: str, p: Page, lang: str) -> dict:
             "steps": [s.get(lang) for s in p.steps], "tips": [t.get(lang) for t in p.tips],
             "terms": [{"key": k, "term": GLOSSARY[k][0].get(lang), "text": GLOSSARY[k][1].get(lang)} for k in p.terms],
             "links": [{"text": t.get(lang), "href": h} for t, h in p.links], "role": p.role,
-            "href": "" if key.endswith("/") and key != "/" else key}
+            "href": "" if key.endswith("/") else key}
 
 
 def for_path(path: str, lang: str = "de") -> dict | None:
@@ -748,7 +754,7 @@ def center(lang: str = "de", role: str = "viewer") -> dict:
 AREA_ICONS = {"start": "grid", "machines": "server", "software": "package", "security": "shield", "jobs": "refresh",
               "proxmox": "cloud", "deploy": "zap", "admin": "settings"}
 ICONS = {
-    "/dashboard": "grid", "/reports": "file", "/about": "info", "/oncall": "bell", "/": "server", "/hosts/": "server",
+    "/dashboard": "grid", "/reports": "file", "/about": "info", "/oncall": "bell", "/servers": "server", "/hosts/": "server",
     "/clients": "laptop", "/inventory": "clipboard", "/groups": "folder", "/teams": "users", "/git": "terminal",
     "/health": "chart", "/drift": "list", "/network": "network", "/discovery": "search", "/software": "package",
     "/packages": "package", "/apps/outdated": "arrow-up", "/kernels": "terminal", "/containers": "box", "/cron": "clock",

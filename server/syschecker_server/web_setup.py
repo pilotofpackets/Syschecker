@@ -138,7 +138,7 @@ def setup_page(request: Request, step: str = "", user: str = Depends(web_role("a
 @router.post("/setup/later")
 def setup_later(user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     setupwizard.end_intro(db)
-    return redirect("/", msg="Weiter geht es jederzeit unter Verwaltung → Einrichtung")
+    return redirect("/servers", msg="Weiter geht es jederzeit unter Verwaltung → Einrichtung")
 
 
 @router.post("/setup/finish")

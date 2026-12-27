@@ -206,6 +206,33 @@ def vm_set_ip(cluster_id: int, vmid: int, ip: str = Form(""), user: str = Depend
     return redirect(f"/vms/{cluster_id}/{vmid}", msg="Gespeichert")
 
 
+@router.post("/servers/agentless")
+async def servers_agentless(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Auswahl, welche VMs ohne Agent in der Serverliste stehen."""
+    chosen = set((await request.form()).getlist("vm"))
+    added = removed = 0
+    for v in vms.without_agent(vms.list_vms(db)):
+        on = f"{v['cluster_id']}/{v['vmid']}" in chosen
+        if on != bool(v["adopted"]):
+            _require_vm(db, user, v["cluster_id"], v["vmid"])
+            vms.set_adopted(db, v["cluster_id"], v["vmid"], on)
+            db.audit(user, "vm.adopt" if on else "vm.release", f"{v['cluster']}/{v['vmid']} {v['name']}")
+            added, removed = added + on, removed + (not on)
+    return redirect("/servers", msg=f"Gespeichert: {added} übernommen, {removed} herausgenommen")
+
+
+@router.post("/vms/{cluster_id}/{vmid}/adopt")
+def vm_adopt(cluster_id: int, vmid: int, on: str = Form(""), user: str = Depends(web_role("operator")),
+             db: Database = Depends(get_db)):
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm or vm["template"]:
+        raise HTTPException(status_code=404)
+    _require_vm(db, user, cluster_id, vmid)
+    vms.set_adopted(db, cluster_id, vmid, on == "1")
+    db.audit(user, "vm.adopt" if on == "1" else "vm.release", f"{vm['cluster']}/{vmid} {vm['name']}")
+    return redirect(f"/vms/{cluster_id}/{vmid}", msg="Gespeichert")
+
+
 @router.get("/vms/{cluster_id}/{vmid}", response_class=HTMLResponse)
 def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(require_web_user),
             db: Database = Depends(get_db)):

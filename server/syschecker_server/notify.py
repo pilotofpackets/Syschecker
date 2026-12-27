@@ -70,6 +70,8 @@ EVENTS = {
     "ip_changed": ("IP-Adresse eines Hosts hat sich geändert", True),
     "vm_unreachable": ("VM ohne Agent (z. B. Windows) antwortet nicht mehr auf Ping", True),
     "vm_reachable": ("VM ohne Agent wieder erreichbar", True),
+    "vm_stopped": ("VM läuft unerwartet nicht mehr (weder von syschecker noch in Proxmox ausgeschaltet)", True),
+    "vm_running": ("VM läuft wieder", True),
     "proxmox_problem": ("Proxmox: Problem (Node offline, Storage voll, ZFS/Ceph, Quorum, Zertifikat)", True),
     "proxmox_ok": ("Proxmox: Problem behoben", True),
     "restore_test_failed": ("Wiederherstellungstest eines VM-Backups fehlgeschlagen", True),
@@ -102,7 +104,8 @@ SEVERITY = {"security": "critical", "offline": "critical", "job_failed": "warnin
             "backup_ok": "ok", "target_space": "warning",
             "vm_backup": "warning", "config_changed": "warning",
             "baseline": "warning", "ip_changed": "info", "cis_regression": "warning",
-            "vm_unreachable": "critical", "vm_reachable": "ok", "proxmox_problem": "critical", "proxmox_ok": "ok",
+            "vm_unreachable": "critical", "vm_reachable": "ok",
+            "vm_stopped": "critical", "vm_running": "ok", "proxmox_problem": "critical", "proxmox_ok": "ok",
             "restore_test_failed": "critical", "restore_test_ok": "ok",
             "client_orphaned": "warning", "device_discovered": "info", "host_security": "critical",
             "vm_moved": "info", "vm_move_failed": "critical", "vm_restored": "ok", "vm_restore_failed": "critical",
@@ -178,11 +181,12 @@ def channel_events(cfg: dict, channel: str) -> dict:
     """Ereignisse eines Kanals. Ohne eigene Auswahl: E-Mail/Slack die gemeinsame Liste cfg["events"], neue Kanäle
     die Voreinstellung."""
     own = (cfg.get(channel) or {}).get("events")
-    if isinstance(own, dict):
-        return own
+    preset = {k: v[1] for k, v in EVENTS.items()}
     if channel == "sms":                 # SMS kosten und stören: ohne eigene Auswahl nur Kritisches
-        return {k: v[1] and SEVERITY.get(k) == "critical" for k, v in EVENTS.items()}
-    return cfg["events"] if channel in ("email", "slack") else {k: v[1] for k, v in EVENTS.items()}
+        preset = {k: on and SEVERITY.get(k) == "critical" for k, on in preset.items()}
+    if isinstance(own, dict):            # Ereignisse, die es beim Speichern noch nicht gab: Voreinstellung statt stumm
+        return {**preset, **own}
+    return cfg["events"] if channel in ("email", "slack") else preset
 
 
 def missing(cfg: dict, channel: str) -> list[str]:

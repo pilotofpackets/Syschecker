@@ -21,6 +21,7 @@ class FakePve:
         self.hold = set()        # z. B. {"vzdump"}: Aufgabe läuft, bis sie gestoppt wird (DELETE …/tasks/UPID)
         self.running = set()     # UPIDs, die gerade „laufen“
         self.stopped = []        # per API gestoppte UPIDs
+        self.task_list = []      # Aufgabenliste des Nodes: {id, type, user, starttime}
         self.task_logs = {}      # UPID -> Zeilen
         self.guest = {}          # vmid -> {Befehl: Ergebnis} des QEMU-Guest-Agents
         self.restores = []      # Formulare der Wiederherstellungen (qmrestore)
@@ -120,6 +121,8 @@ class FakePve:
                     fake.stopped.append(upid)
                     return self._reply(None)
                 if (method, path) == ("GET", "/nodes/pve1/tasks"):
+                    if query.get("vmid"):
+                        return self._reply([t for t in fake.task_list if str(t.get("id")) == query["vmid"]])
                     return self._reply(fake.active_tasks)
                 if path.startswith("/nodes/pve1/tasks/"):
                     upid = unquote(parts[3])

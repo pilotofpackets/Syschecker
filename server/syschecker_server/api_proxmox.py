@@ -246,6 +246,8 @@ def _vm_out(vm: dict, detail: bool = False) -> dict:
     out["template"] = bool(out.get("template"))
     out["macs"] = [m for m in (out.get("macs") or "").split(",") if m]
     out["ping_alert"] = bool(out.get("ping_alert"))
+    out["down_alert"] = bool(out.get("down_alert"))
+    out["adopted"] = bool(out.get("adopted"))
     out["ip"] = out.get("ip_manual") or out.get("ip_guest") or ""
     out["snapshots"] = [dict(s, auto=str(s.get("name") or "").startswith((safety.SNAP_PREFIX, safety.GUARD_PREFIX)))
                         for s in out.get("snapshots") or []]
@@ -599,6 +601,20 @@ def set_ip(cluster_id: int, vmid: int, body: IpIn, user: str = Depends(api_role(
     vms.set_ip_manual(db, cluster_id, vmid, ip)
     db.audit(user, "vm.ip", f"{cluster_id}/{vmid} {ip or 'automatisch'}")
     return {"ip_manual": ip}
+
+
+class AdoptIn(BaseModel):
+    adopted: bool = Field(..., description="true = ohne Agent in der Serverliste führen")
+
+
+@router.put("/proxmox/vms/{cluster_id}/{vmid}/adopted")
+def set_adopted(cluster_id: int, vmid: int, body: AdoptIn, user: str = Depends(api_role("operator")),
+                db: Database = Depends(get_db)):
+    """VM ohne Agent in der Serverliste führen oder wieder herausnehmen; an der VM selbst ändert sich nichts."""
+    vm = _vm_or_404(db, cluster_id, vmid, templates=False)
+    vms.set_adopted(db, cluster_id, vmid, body.adopted)
+    db.audit(user, "vm.adopt" if body.adopted else "vm.release", f"{vm['cluster']}/{vmid} {vm['name']}")
+    return {"adopted": body.adopted}
 
 
 @router.post("/proxmox/vms/{cluster_id}/{vmid}/guest")

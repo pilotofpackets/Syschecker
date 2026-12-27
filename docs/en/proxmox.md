@@ -304,6 +304,17 @@ actually in them: "Contents: N backups · size" (read via `GET /nodes/{node}/sto
 Admins set all thresholds at the bottom of the page (or via `PUT /api/v1/proxmox/health/settings`); monitoring can also be
 switched off there.
 
+**VM suddenly off:** if a VM was running a moment ago and is now off, syschecker checks the reason after a minute. If
+syschecker switched it off or Proxmox has a shutdown task, there is no alert; the VM page shows who it was. Otherwise you
+get **"VM unexpectedly stopped running"** (critical) with the tasks syschecker was running at that time. This covers all
+VMs without an agent, even without a known IP; machines with an agent report "Host no longer reports". Once it runs
+again, an all-clear follows. To find the cause on the node: `journalctl -k | grep -iE "oom|killed process"`.
+
+**Without agent in the server list:** VMs that must not run an agent (appliances, third-party systems) can be taken over:
+*Servers → Add server → Without agent*, or on the VM page under "Assignment". They then appear in the server list with
+status, uptime, IP, ping and last backup. Nothing changes on the VM; syschecker only sees updates and vulnerabilities with
+an agent. API: `PUT /api/v1/proxmox/vms/{cluster}/{vmid}/adopted` with `{"adopted": true}`.
+
 **Notifications:** new problems and deteriorations (warning → critical) trigger the event "Proxmox: problem", resolved
 ones "Proxmox: problem resolved" – both selectable under *Notifications*. The very first run after setup reports
 nothing (the current state is on the page). Notes (updates available) are only displayed. The dashboard shows the
@@ -752,6 +763,10 @@ third-party VMs, because it is purely the Proxmox side:
    VMs"), not even during the seconds in which Proxmox is still restoring and the VM has neither name nor tag. In
    addition every plan asks Proxmox right before each VM: if it no longer exists, is a template or a test VM, it is
    skipped ("skipped" in the log, not an error).
+   **Memory:** the test VM is a second running copy. Before fetching and restoring, and again right before the start,
+   syschecker checks that the node has enough free memory – the VM's RAM plus a reserve (2 GB, at least 5 % of the
+   node's RAM). If not, it is **not started** and the result gives the numbers. Otherwise Linux on the node could end
+   running VMs to make room. The ZFS cache (ARC) counts as used.
 3. Before starting: **all network cards disconnected** (`link_down=1`), new MAC addresses (`unique=1`) and a new
    hardware UUID, no autostart, tag `syschecker-restoretest`. The test VM never sees the network; the original is not
    touched.

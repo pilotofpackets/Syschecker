@@ -29,7 +29,7 @@
 <div class="dash-top">
   <div class="dash-left">
     <div class="panel">
-      <div class="toolbar"><h2 class="m-0">Zustand</h2><a class="btn small ghost" href="/">{{ kpi.hosts|count('Host|Hosts') }} ansehen</a></div>
+      <div class="toolbar"><h2 class="m-0">Zustand</h2><a class="btn small ghost" href="/servers">{{ kpi.hosts|count('Host|Hosts') }} ansehen</a></div>
       <div class="statusbar" role="img" aria-label="{{ kpi.online }} online, {{ kpi.offline }} offline, {{ kpi.new }} neu">
         {% for key, n, label in [('ok', kpi.online, 'online'), ('crit', kpi.offline, 'offline'), ('warn', kpi.new, 'neu')] if n %}
         <div class="seg {{ key }}" style="flex:{{ n }}" title="{{ n }} {{ label }}"></div>

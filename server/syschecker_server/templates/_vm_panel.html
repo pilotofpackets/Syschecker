@@ -11,8 +11,10 @@
       {% endfor %}</div>{% endif %}
   </div>
   <dl class="facts mt-10">
-    <dt>Status</dt><dd>{% if vm.status == 'running' %}<span class="badge ok">läuft</span> seit {{ vm.uptime|duration }}{% else %}{% set vs = VM_STATUS.get(vm.status, (vm.status or 'unbekannt', 'warn')) %}<span class="badge {{ vs[1] }}">{{ vs[0] }}</span>{% endif %}
-      <span class="muted fs-sm">Stand {{ vm.updated_at|ago }} – direkt von Proxmox, unabhängig vom Agent</span></dd>
+    <dt>Status</dt><dd>{% if vm.status == 'running' %}<span class="badge ok">läuft</span> seit {{ vm.uptime|duration }}{% else %}{% set vs = VM_STATUS.get(vm.status, (vm.status or 'unbekannt', 'warn')) %}<span class="badge {{ vs[1] }}">{{ vs[0] }}</span>{% if vm.down_since %} seit {{ vm.down_since|dt }}{% endif %}{% if vm.down_alert %} <span class="badge crit">unerwartet</span>{% endif %}{% endif %}
+      <span class="muted fs-sm">Stand {{ vm.updated_at|ago }} – direkt von Proxmox, unabhängig vom Agent</span>
+      {% if vm.down_alert %}<div class="muted fs-sm">Weder syschecker noch Proxmox haben sie ausgeschaltet: Das Gastsystem hat sich selbst heruntergefahren, oder der VM-Prozess wurde beendet (z. B. Arbeitsspeicher des Nodes voll).</div>{% endif %}
+      {% if vm.down_note %}<div class="muted fs-sm">{{ vm.down_note }}</div>{% endif %}</dd>
     <dt>IP-Adressen</dt><dd>{% if vm.ips %}<ul class="ip-list">{% for a in vm.ips %}<li><span class="mono">{{ a.ip }}</span>{% if a.nic %} <span class="muted fs-sm">{{ a.nic }}</span>{% endif %}{% if a.src == 'manual' %} <span class="muted fs-sm">fest eingetragen</span>{% elif a.src == 'known' %} <span class="muted fs-sm">zuletzt bekannt</span>{% endif %}</li>{% endfor %}</ul>
       {% if vm.ips_at %}<span class="muted fs-sm">{{ 'vom QEMU-Guest-Agent' if vm.kind == 'qemu' else 'aus dem Container' }}, gelesen {{ vm.ips_at|ago }}{% if vm.status != 'running' %} – VM ist aus, Stand von damals{% endif %}</span>{% endif %}
       {% elif vm.kind == 'qemu' %}<span class="muted">unbekannt – Proxmox kennt die Adressen nur über den QEMU-Guest-Agent in der VM{{ ' (läuft gerade nicht)' if vm.status != 'running' }}</span>
