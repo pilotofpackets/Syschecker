@@ -239,16 +239,16 @@ def test_dev_builds_listed_separately(app, client, web):
 
 @pytest.mark.skipif(not NODE, reason="node nicht installiert")
 def test_mac_manual_dns_wins(tmp_path):
-    """DHCP gibt 10.10.20.1, 10.20.30.11 vor, fest eingetragen sind 10.20.30.11, 10.20.30.12: statisch, nicht gemischt."""
+    """DHCP gibt 10.0.99.1, 10.50.30.11 vor, fest eingetragen sind 10.50.30.11, 10.50.30.12: statisch, nicht gemischt."""
     script = """
 const a = require(%s);
 const order = '(1) Wi-Fi\\n(Hardware Port: Wi-Fi, Device: en0)\\n(2) USB LAN\\n(Hardware Port: USB LAN, Device: en7)\\n';
 const svc = a.parseServiceOrder(order);
-const manual = a.parseManualList('10.20.30.11\\n10.20.30.12\\n');
+const manual = a.parseManualList('10.50.30.11\\n10.50.30.12\\n');
 const none = a.parseManualList("There aren't any DNS Servers set on Wi-Fi.");
-const dhcp = ['10.10.20.1', '10.20.30.11'];
-process.stdout.write(JSON.stringify([svc.en0, svc.en7, a.sourceOf(['10.20.30.11', '10.20.30.12'], manual, dhcp),
-  a.sourceOf(['10.10.20.1', '10.20.30.11'], none, dhcp), none]));
+const dhcp = ['10.0.99.1', '10.50.30.11'];
+process.stdout.write(JSON.stringify([svc.en0, svc.en7, a.sourceOf(['10.50.30.11', '10.50.30.12'], manual, dhcp),
+  a.sourceOf(['10.0.99.1', '10.50.30.11'], none, dhcp), none]));
 """ % json.dumps(os.path.abspath(AGENT))
     (tmp_path / "n.js").write_text(script)
     r = subprocess.run([NODE, str(tmp_path / "n.js")], capture_output=True, text=True, timeout=60)

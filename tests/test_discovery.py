@@ -22,11 +22,11 @@ AD = [{"cn": ["PC-0815"], "dNSHostName": ["pc-0815.firma.lan"], "operatingSystem
 @pytest.fixture
 def dhcp():
     """Kea Control Agent und OPNsense-API in einem."""
-    state = {"kea": [{"ip-address": "10.20.0.15", "hw-address": "aa:bb:cc:00:00:15", "hostname": "pc-0815.firma.lan",
+    state = {"kea": [{"ip-address": "10.50.0.15", "hw-address": "aa:bb:cc:00:00:15", "hostname": "pc-0815.firma.lan",
                       "cltt": 1760000000, "valid-lft": 3600, "state": 0},
-                     {"ip-address": "10.20.0.99", "hw-address": "aa:bb:cc:00:00:99", "hostname": "", "state": 2},
+                     {"ip-address": "10.50.0.99", "hw-address": "aa:bb:cc:00:00:99", "hostname": "", "state": 2},
                      {"ip-address": "192.168.9.9", "hw-address": "aa:bb:cc:00:09:09", "hostname": "drucker", "state": 0}],
-             "opn": [{"address": "10.20.0.30", "hwaddr": "AA-BB-CC-00-00-30", "hostname": "nb-anna",
+             "opn": [{"address": "10.50.0.30", "hwaddr": "AA-BB-CC-00-00-30", "hostname": "nb-anna",
                       "expire": 1760003600}],
              "auth": [], "calls": []}
 
@@ -66,7 +66,7 @@ def dhcp():
 
 
 def setup_sources(api, url, **extra):
-    r = api.put("/api/v1/settings/clients", json={"networks": "10.20.0.0/16"})
+    r = api.put("/api/v1/settings/clients", json={"networks": "10.50.0.0/16"})
     assert r.status_code == 200
     body = {"kea": [{"name": "dhcp1", "url": url, "username": "kea", "password": "keapw"}],
             "opnsense": [{"name": "fw", "url": url, "api_key": "key", "api_secret": "geheim"}], **extra}
@@ -125,7 +125,7 @@ def test_sync_merge_link_and_notify(app, api, web, client, dhcp, monkeypatch):
     assert devs["nb-anna"]["mac"] == "aa:bb:cc:00:00:30"
     assert sent == []                                                       # erster Abgleich: keine Flut
     # neues Gerät -> Meldung
-    dhcp["kea"].append({"ip-address": "10.20.0.77", "hw-address": "aa:bb:cc:00:00:77", "hostname": "neu1", "state": 0})
+    dhcp["kea"].append({"ip-address": "10.50.0.77", "hw-address": "aa:bb:cc:00:00:77", "hostname": "neu1", "state": 0})
     api.post("/api/v1/discovery/run")
     assert sent and sent[0][0] == "device_discovered" and "neu1" in sent[0][2]
     # Agent meldet sich -> verknüpft
@@ -172,9 +172,9 @@ def test_windows_dhcp_via_agent(app, api, client):
     assert "collect_dhcp" not in a.post("/api/v1/agent/report", json=rep).json()
     api.put("/api/v1/settings/discovery", json={"windows_dhcp": {"enabled": True, "host_ids": [creds["host_id"]]}})
     assert a.post("/api/v1/agent/report", json=rep).json()["collect_dhcp"] is True
-    rep["dhcp_leases"] = [{"ip": "10.20.1.5", "mac": "AA-BB-CC-11-22-33", "hostname": "PC-4711.firma.lan",
+    rep["dhcp_leases"] = [{"ip": "10.50.1.5", "mac": "AA-BB-CC-11-22-33", "hostname": "PC-4711.firma.lan",
                            "state": "ActiveReservation", "expires": 1760000000},
-                          {"ip": "10.20.1.6", "mac": "aa-bb-cc-11-22-34", "hostname": "x", "state": "Expired"}]
+                          {"ip": "10.50.1.6", "mac": "aa-bb-cc-11-22-34", "hostname": "x", "state": "Expired"}]
     a.post("/api/v1/agent/report", json=rep)
     rows = db.query("SELECT hostname, mac, sources FROM discovered_devices")
     assert rows == [{"hostname": "pc-4711", "mac": "aa:bb:cc:11:22:33", "sources": "windows:dc1"}]
@@ -208,7 +208,7 @@ def test_all_sources_at_once(app, api, client, web, dhcp, monkeypatch):
     creds = enroll(client, "dc1")
     a = TestClient(app)
     a.headers["Authorization"] = f"Bearer {creds['agent_token']}"
-    api.put("/api/v1/settings/clients", json={"networks": "10.20.0.0/16"})
+    api.put("/api/v1/settings/clients", json={"networks": "10.50.0.0/16"})
     r = api.put("/api/v1/settings/discovery", json={
         "ad": {"enabled": True, "urls": "ldaps://dc1", "base_dn": "DC=firma,DC=lan"},
         "opnsense": {"enabled": True, "url": dhcp["url"], "api_key": "k", "api_secret": "s"},   # Kurzform
@@ -220,7 +220,7 @@ def test_all_sources_at_once(app, api, client, web, dhcp, monkeypatch):
     res = api.post("/api/v1/discovery/run").json()
     assert res["ad"]["ok"] and res["opnsense:127-0-0-1"]["ok"] and not any(k.startswith("kea") for k in res)
     rep = win_report("dc1", updates=[])
-    rep["dhcp_leases"] = [{"ip": "10.20.0.30", "mac": "AA-BB-CC-00-00-30", "hostname": "nb-anna", "state": "Active"}]
+    rep["dhcp_leases"] = [{"ip": "10.50.0.30", "mac": "AA-BB-CC-00-00-30", "hostname": "nb-anna", "state": "Active"}]
     a.post("/api/v1/agent/report", json=rep)
     rows = db.query("SELECT hostname, mac, os, sources FROM discovered_devices")
     assert len(rows) == 1
@@ -233,7 +233,7 @@ def test_all_sources_at_once(app, api, client, web, dhcp, monkeypatch):
 def test_multiple_instances(app, api, web, dhcp):
     """Mehrere Standorte: je Standort eine Kea- und eine OPNsense-Instanz, alle gleichzeitig."""
     db = app.state.db
-    api.put("/api/v1/settings/clients", json={"networks": "10.20.0.0/16"})
+    api.put("/api/v1/settings/clients", json={"networks": "10.50.0.0/16"})
     r = api.put("/api/v1/settings/discovery", json={
         "kea": [{"name": "dhcp-berlin", "url": dhcp["url"], "username": "kea", "password": "pw-berlin"},
                 {"name": "DHCP Hamburg", "url": dhcp["url"], "password": "pw-hamburg", "enabled": False}],

@@ -119,7 +119,7 @@ def test_plan_update_keeps_extra_nic_settings_from_get(api, app):
     r = api.post("/api/v1/plans", json={"hostname": "web07", "method": "iso", "profile": "ubuntu-24.04",
                                         "network": {"ipv4": {"mode": "dhcp"}, "ipv6": {"mode": "auto"}},
                                         "extra_nics": [{"interface": "eth1", "vlan": 20, "mtu": 9000,
-                                                        "ipv4": {"mode": "static", "address": "10.20.0.5/24"}}]})
+                                                        "ipv4": {"mode": "static", "address": "10.50.0.5/24"}}]})
     assert r.status_code == 200, r.text
     pid = r.json()["plan_id"]
     plan = api.get(f"/api/v1/plans/{pid}").json()["plan"]
@@ -127,7 +127,7 @@ def test_plan_update_keeps_extra_nic_settings_from_get(api, app):
     plan["hostname"] = "web08"
     assert api.put(f"/api/v1/plans/{pid}", json=plan).status_code == 200
     nic = app.state.db.get_plan(pid)["plan"]["extra_nics"][0]
-    assert nic["net"]["mtu"] == 9000 and nic["net"]["ipv4"]["address"].startswith("10.20.0.5") and nic["vlan"] == 20
+    assert nic["net"]["mtu"] == 9000 and nic["net"]["ipv4"]["address"].startswith("10.50.0.5") and nic["vlan"] == 20
 
 
 def test_downloads_have_filenames(api):

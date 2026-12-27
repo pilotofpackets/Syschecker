@@ -168,14 +168,14 @@ def test_arch_kernel_image_without_version_is_ignored(tmp_path):
 
 
 def test_networkd_renderer():
-    net = {"vlan": 20, "mtu": 9000, "ipv4": {"mode": "static", "address": "10.20.0.5/24", "gateway": "10.20.0.1"},
-           "ipv6": {"mode": "off"}, "dns": ["10.20.0.53"], "search": ["lan"]}
+    net = {"vlan": 20, "mtu": 9000, "ipv4": {"mode": "static", "address": "10.50.0.5/24", "gateway": "10.50.0.1"},
+           "ipv6": {"mode": "off"}, "dns": ["10.50.0.53"], "search": ["lan"]}
     files = agent.render_networkd(net, "eth0")
     assert set(files) == {"60-syschecker-eth0.20.netdev", "60-syschecker-eth0.network", "61-syschecker-eth0.20.network"}
     assert "Kind=vlan" in files["60-syschecker-eth0.20.netdev"] and "Id=20" in files["60-syschecker-eth0.20.netdev"]
     assert "VLAN=eth0.20" in files["60-syschecker-eth0.network"] and "MTUBytes=9000" in files["60-syschecker-eth0.network"]
     target = files["61-syschecker-eth0.20.network"]
-    for line in ("DHCP=no", "Address=10.20.0.5/24", "Gateway=10.20.0.1", "DNS=10.20.0.53", "Domains=lan",
+    for line in ("DHCP=no", "Address=10.50.0.5/24", "Gateway=10.50.0.1", "DNS=10.50.0.53", "Domains=lan",
                  "LinkLocalAddressing=no", "IPv6AcceptRA=no"):
         assert line in target
     dhcp = agent.render_networkd({"ipv4": {"mode": "dhcp"}, "ipv6": {"mode": "dhcp"}, "dns": []}, "enp1s0")

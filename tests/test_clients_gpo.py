@@ -51,7 +51,7 @@ def test_client_token_auto_approve(app, client, api, web):
     hid = db.approve_pending(pend["fremd-pc"]["id"])
     assert db.get_host(hid)["role"] == "client"
     # Client-Netze gesetzt: Anfrage von außerhalb wartet
-    api.put("/api/v1/settings/clients", json={"networks": "10.20.0.0/16"})
+    api.put("/api/v1/settings/clients", json={"networks": "10.50.0.0/16"})
     ad_knows(db, "pc-0816")
     assert register(client, token, "pc-0816")["pending"] is True
     # automatische Freigabe aus: alles wartet

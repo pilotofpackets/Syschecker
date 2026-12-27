@@ -1,4 +1,4 @@
-# IPAM anbinden: NetBox oder die eigene Intranet-API
+# IPAM anbinden: NetBox oder eine eigene API
 
 syschecker liest Netze und vergebene Adressen aus einem IPAM und nutzt sie an drei Stellen:
 
@@ -18,10 +18,10 @@ syschecker liest Netze und vergebene Adressen aus einem IPAM und nutzt sie an dr
 
 ## Einrichten
 
-*Verwaltung → Anbindungen → IPAM (NetBox, Intranet-API)* (`/settings/ipam`, nur Admins):
+*Verwaltung → Anbindungen → IPAM (NetBox, eigene API)* (`/settings/ipam`, nur Admins):
 
-1. **IPAM abfragen** einschalten und das **System** wählen (NetBox oder Intranet-API).
-2. **Adresse** eintragen, ohne `/api` – den Pfad ergänzt syschecker (z. B. `https://netbox.firma.lan`).
+1. **IPAM abfragen** einschalten und das **System** wählen (NetBox oder eigene API).
+2. **Adresse** eintragen, bei NetBox ohne `/api` – den Pfad ergänzt syschecker (z. B. `https://netbox.firma.lan`).
 3. **Token** bzw. **API-Schlüssel** eintragen (siehe unten). Er bleibt in der Datenbank des Servers und wird nie
    wieder angezeigt (die API meldet nur `token_set`); ein leeres Feld lässt ihn unverändert, „gespeichertes löschen“
    entfernt ihn. Am besten ein eigenes Token nur für syschecker mit den unten genannten Rechten.
@@ -46,19 +46,46 @@ syschecker liest Netze und vergebene Adressen aus einem IPAM und nutzt sie an dr
 - **Eintragen:** `POST /api/ipam/ip-addresses/` mit Adresse/Präfixlänge, Status *Active*, DNS-Name = Hostname,
   Beschreibung (Bauplan, MAC) und der VRF des Prefix.
 
-### Intranet-API (TEMP-Intranet)
+### Eigene API
 
-- Ein **Dienstkonto** anlegen (*Einstellungen → Benutzer*, Kontotyp *Dienstkonto*) und ihm einen **API-Schlüssel**
-  geben (`tik_…`, steht nur einmal in der Antwort). Die Rolle des Kontos braucht das Recht **`network.view`**
-  (Network Management ansehen); zum Eintragen **`network.edit`**. syschecker schickt ihn als `X-API-Key`.
-- Gelesen werden `GET /api/v1/ip-networks` (ein Netz je VLAN: Subnetz, Maske, Gateway, VLAN, Gebäude und Bereich als
-  Standort, *reserviert*) und `GET /api/v1/ip-entries` (Adresse, Gerätename, Beschreibung, MAC). Ein Gateway
-  `0.0.0.0` bzw. `::` zählt als „kein Gateway“. IPv6-Netze siehe [IPv6](#ipv6).
-- **Freie Adressen** rechnet syschecker selbst aus: alle Hosts des Netzes ohne die Einträge aus
-  `GET /api/v1/ip-entries?filter[network]=…`, ohne Gateway und ohne die in syschecker belegten Adressen.
-- **Eintragen:** `POST /api/v1/ip-entries` mit `ip_address`, `fk_ip_networks_id`, `device_name` = Hostname,
-  `description` (Bauplan, höchstens 150 Zeichen) und `mac_address`. Die API prüft selbst, ob die Adresse ins Netz passt
+Für alles, was kein NetBox ist: ein eigenes Werkzeug, ein anderes IPAM oder ein kleines Skript, das JSON ausgibt.
+syschecker braucht dafür eine **Liste der Netze** und eine **Liste der Adressen**. Pfade, Anmeldung und Feldnamen sind
+einstellbar, die API muss also nicht umgebaut werden.
+
+| Einstellung | Vorgabe | Bedeutung |
+|---|---|---|
+| Anmelde-Header | `Authorization: Bearer {key}` | `{key}` = Token, z. B. auch `X-API-Key: {key}` |
+| Pfad der Netze | `/networks` | `GET`, wird an die Adresse angehängt |
+| Pfad der Adressen | `/addresses` | `GET` für alle Adressen, `POST` zum Eintragen |
+| Adressen eines Netzes | leer | optional, z. B. `/addresses?network={network}` – spart das Laden aller Adressen |
+
+Die Antwort ist eine Liste oder ein Objekt mit der Liste unter `data`, `results` oder `items`. Mit den Vorgaben sieht
+das so aus:
+
+```json
+{"data": [{"id": 1, "prefix": "10.0.10.0/24", "name": "Server", "vlan": 10, "vlan_name": "srv",
+           "gateway": "10.0.10.1", "site": "Standort A", "reserved": false}]}
+```
+
+```json
+{"data": [{"ip": "10.0.10.20", "network_id": 1, "name": "nas-01", "description": "Backup",
+           "mac": "aa:bb:cc:dd:ee:01"}]}
+```
+
+**Felder zuordnen:** Heißen die Felder anders, trägst du ihre Namen ein. Punkte führen in Objekte (`vlan.id`), mehrere
+Namen trennt ein Komma: Es zählt das erste gefüllte Feld, beim Standort werden alle verbunden (`gebaeude, raum`).
+Pflicht sind Kennung und Netz sowie IP-Adresse und Name des Geräts, alles andere darf fehlen.
+
+- **Netz:** als CIDR (`10.0.10.0/24`) oder Netzadresse mit getrenntem Feld für die Maske (`24` oder `255.255.255.0`).
+- **Kennung des Netzes** an der Adresse: Fehlt sie, ordnet syschecker die Adresse nach ihrem Wert dem passenden Netz zu.
+- **Gateway:** `0.0.0.0` bzw. `::` zählt als „kein Gateway“.
+- **Freie Adressen** rechnet syschecker selbst aus: alle Hosts des Netzes ohne die eingetragenen, ohne Gateway und ohne
+  die in syschecker belegten Adressen.
+- **Eintragen:** `POST` auf den Pfad der Adressen mit denselben Feldnamen: IP-Adresse, Kennung des Netzes, Name =
+  Hostname, Beschreibung (Bauplan, höchstens 150 Zeichen) und MAC. Die API sollte prüfen, ob die Adresse ins Netz passt
   und nicht doppelt vergeben ist.
+
+„Speichern & testen“ sagt, wenn kein Netz erkannt wurde, und nennt die Felder, die die API liefert.
 
 ## Abgleich
 
@@ -106,7 +133,7 @@ IPv6-Netze aus dem IPAM verhalten sich wie IPv4-Netze, mit diesen Unterschieden:
   (`network_id`, `label`, `register`) – getrennt von `network.ipam` für IPv4. „Im IPAM eintragen“ und die
   Vorab-Prüfung gelten für beide Adressen; beide werden erst geprüft und dann eingetragen, damit kein halber Stand
   entsteht.
-- **Freie Adressen:** NetBox liefert sie selbst (`available-ips`). Bei der Intranet-API zählt syschecker von vorn
+- **Freie Adressen:** NetBox liefert sie selbst (`available-ips`). Bei der eigenen API zählt syschecker von vorn
   hoch (`…::1`, `…::2` …) und überspringt vergebene Adressen, das Gateway und die in syschecker belegten.
 - **Schreibweise egal:** `2001:DB8:0::5` und `2001:db8::5` sind dieselbe Adresse – syschecker vergleicht immer in
   der kurzen Schreibweise.
@@ -115,18 +142,9 @@ IPv6-Netze aus dem IPAM verhalten sich wie IPv4-Netze, mit diesen Unterschieden:
   übergangen. Die Belegung in Prozent entfällt bei großen Netzen wie `/64`; angezeigt wird die Anzahl der Adressen.
 - **Serien** vergeben nur IPv4-Bereiche.
 
-**Intranet-API und IPv6:** syschecker liest IPv6-Netze aus demselben `GET /api/v1/ip-networks`, sobald die API sie
-liefert – ohne Änderung an syschecker. Erwartet wird je Netz:
-
-| Feld | IPv4 (heute) | IPv6 |
-|---|---|---|
-| `subnet_ip` | `10.0.10.0` | `2001:db8:10::` |
-| `subnet_mask` | `24` oder `255.255.255.0` | Präfixlänge, z. B. `64` |
-| `gateway_address` | `10.0.10.1` oder `0.0.0.0` (keins) | `2001:db8:10::1`, `fe80::1` oder `::` (keins) |
-| `ip_address` in `ip-entries` | `10.0.10.20` | `2001:db8:10::20` (beliebige Schreibweise) |
-
-`POST /api/v1/ip-entries` schickt die IPv6-Adresse in kurzer Schreibweise (`2001:db8:10::30`); die API sollte wie bei
-IPv4 prüfen, ob sie ins Netz passt.
+**Eigene API und IPv6:** IPv6-Netze kommen aus derselben Liste wie IPv4, z. B. `"prefix": "2001:db8:10::/64"`. Steht die
+Maske in einem eigenen Feld, ist sie bei IPv6 die Präfixlänge (`64`). Adressen dürfen in beliebiger Schreibweise kommen;
+beim Eintragen schickt syschecker die kurze (`2001:db8:10::30`).
 
 ## Vor dem Erstellen einer Proxmox-VM
 
@@ -193,9 +211,10 @@ Der syschecker-Server (Container `worker` für den Abgleich, `web` für „Näch
 
 | Meldung | Ursache |
 |---|---|
-| `401`/`403` beim Testen | Token falsch, abgelaufen oder ohne Leserecht (NetBox) bzw. Rolle ohne `network.view` (Intranet) |
-| `403` beim Eintragen | Token ohne `ipam.add_ipaddress` (NetBox) bzw. ohne `network.edit` (Intranet) |
-| „Intranet-API: unerwartete Antwort (data fehlt)“ | Adresse zeigt nicht auf die API (z. B. auf die Weboberfläche) |
+| `401`/`403` beim Testen | Token falsch, abgelaufen oder ohne Leserecht (NetBox) bzw. Schlüssel oder Anmelde-Header falsch (eigene API) |
+| `403` beim Eintragen | Token ohne `ipam.add_ipaddress` (NetBox) bzw. Schlüssel ohne Schreibrecht (eigene API) |
+| „Eigene API: keine Liste in der Antwort“ | Adresse oder Pfad zeigt nicht auf die Liste (z. B. auf die Weboberfläche) |
+| „Eigene API: kein Netz erkannt“ | Feldnamen passen nicht – die Meldung nennt die gelieferten Felder |
 | Zertifikatsfehler | selbst signiertes Zertifikat: Fingerprint eintragen oder die CA dem Server bekannt machen ([tls.md](tls.md)) |
 | „Netz nicht im IPAM-Stand – erst abgleichen“ | Netz neu angelegt: „Jetzt abgleichen“ |
 | „In diesem Netz ist keine Adresse mehr frei.“ | alle Adressen im IPAM oder in syschecker vergeben |

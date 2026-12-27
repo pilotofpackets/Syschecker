@@ -29,6 +29,9 @@ Linux-Agent 0.11.38.
   kein Branch“ mit Erklärung – auch beim Verzeichnis von syschecker selbst, das der Updater auf das Release stellt.
 
 ### Geändert
+- **IPAM: „Eigene API“ statt eines festen Formats.** Jede JSON-API mit einer Liste der Netze und der Adressen lässt sich
+  anbinden: Pfade, Anmelde-Header und Feldnamen sind einstellbar. Bestehende Anbindungen laufen unverändert weiter, ihr
+  Format steht danach ausgefüllt in den Einstellungen. API: `provider` heißt `custom` statt `intranet`.
 - **Abbrechen und Speichern stehen in jedem Fenster am unteren Rand** und in derselben Reihenfolge.
 - **Benutzer sperren** legt nur noch den Auftrag zum Sperren an. Bisher kam ein zweiter Auftrag dazu, der die Liste der
   Benutzer mit SSH-Passwort-Anmeldung neu schrieb und nur die *übrigen* Namen nannte. Beim Löschen steht jetzt dabei,
@@ -319,13 +322,13 @@ Prüfung vom 2026-12-22 (eigener Code, Abhängigkeiten, Container, Git-Verlauf):
   *Jobs* zu sehen. Die Treffer mit Version und Beschreibung wählt man an und nimmt sie mit einer Kategorie in den
   Paket- bzw. Windows-Programmkatalog auf. Proxmox-Nodes und Macs stehen nicht zur Wahl. Auch per API
   (`/api/v1/package-catalog/search…`). Braucht Linux-Agent 0.11.33 bzw. Windows-Agent 0.14.4-win.
-- **IPAM auch für IPv6.** NetBox-Prefixe und -Adressen werden in beiden Familien abgeglichen; die Intranet-API
+- **IPAM auch für IPv6.** NetBox-Prefixe und -Adressen werden in beiden Familien abgeglichen; die eigene API
   liefert IPv6-Netze, sobald sie `subnet_ip` als IPv6-Adresse und `subnet_mask` als Präfixlänge meldet (Felder in
   [ipam.md](docs/ipam.md#ipv6)). Im Bauplan gibt es bei statischer IPv6 eine eigene Auswahl „IPv6-Netz aus dem IPAM“
   mit „Nächste freie IPv6“ (`network.ipam6`); Eintragen und Vorab-Prüfung gelten für beide Adressen. Die
   Netzwerk-Seite zeigt Namen aus dem IPAM auch für IPv6-Adressen, markiert automatische IPv6-Adressen aber nicht als
   „fehlt“. IPv6 wird überall in kurzer Schreibweise verglichen.
-- **IPAM-Anbindung: NetBox oder die eigene Intranet-API.** Unter *Verwaltung → IPAM* angebunden, gleicht syschecker
+- **IPAM-Anbindung: NetBox oder eine eigene API.** Unter *Verwaltung → IPAM* angebunden, gleicht syschecker
   Netze und Adressen regelmäßig ab (Standard alle 15 Minuten, „Jetzt abgleichen“ als Aufgabe unter Jobs). Die
   Netzwerk-Seite zeigt zu jeder Adresse den Namen aus dem IPAM, markiert fehlende oder anders benannte Adressen und hat
   einen Reiter mit allen Netzen (VLAN, Gateway, Belegung). Im Bauplan – auch in der App – wählt man bei statischer IPv4

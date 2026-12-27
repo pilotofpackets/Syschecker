@@ -435,7 +435,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/settings/health` | admin | Health Get |
 | PUT | `/api/v1/settings/health` | admin | Thresholds (partial change); afterwards all hosts are re-evaluated. |
 | GET | `/api/v1/settings/ipam` | admin | Settings of the IPAM connection, the token only as ``token_set``. |
-| PUT | `/api/v1/settings/ipam` | admin | Partial update, e.g. {"enabled": true, "provider": "netbox" / "intranet", "url": "https://netbox.example.lan", "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Empty token = unchanged, ``token_ |
+| PUT | `/api/v1/settings/ipam` | admin | Partial update, e.g. {"enabled": true, "provider": "netbox" / "custom", "url": "https://netbox.example.lan", "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Empty token = unchanged, ``token_cl |
 | POST | `/api/v1/settings/ipam/test` | admin | Check the connection and sync right away. |
 | GET | `/api/v1/settings/notify` | admin | Notify Get |
 | PUT | `/api/v1/settings/notify` | admin | Partial change, e.g. {"email": {"enabled": true, "host": "smtp.corp.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Further channels: teams (webhook |

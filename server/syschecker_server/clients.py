@@ -46,7 +46,7 @@ def parse_networks(text: str) -> list:
         try:
             nets.append(ipaddress.ip_network(part.strip(), strict=False))
         except ValueError:
-            raise ValueError(f"Ungültiges Netz: {part.strip()} (z. B. 10.20.0.0/16)") from None
+            raise ValueError(f"Ungültiges Netz: {part.strip()} (z. B. 10.50.0.0/16)") from None
     return nets
 
 

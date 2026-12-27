@@ -17,7 +17,7 @@ Jeder Host hat eine Rolle. Automatisch bestimmt wird sie in dieser Reihenfolge:
 
 Von Hand ändern: Host-Seite → *Rolle* (Server, Client oder wieder „automatisch“), per API `POST /api/v1/hosts/{id}/role` mit `{"role": "client"}`. Eine von Hand gesetzte Rolle bleibt, bis du sie auf „automatisch“ zurückstellst.
 
-Die **Client-Netze** stehen unten auf der Seite *Clients* (Admins), z. B. `10.20.0.0/16` – je Zeile ein Netz. Nach dem Speichern werden alle Rollen neu bestimmt.
+Die **Client-Netze** stehen unten auf der Seite *Clients* (Admins), z. B. `10.50.0.0/16` – je Zeile ein Netz. Nach dem Speichern werden alle Rollen neu bestimmt.
 
 ## Regeln für Clients
 

@@ -58,7 +58,7 @@
 {% if ipam.configured or can('admin') %}
 <section class="ptab" id="ipam">
 {% if not ipam.configured %}
-{{ m.empty_state('🗄', 'Kein IPAM angebunden', 'Mit NetBox oder der eigenen Intranet-API stehen hier alle Netze mit VLAN, Gateway und Belegung, und zu jeder Adresse der Name aus dem IPAM. Im Bauplan wählst du dann das Netz statt die IP einzutippen.', '/settings/ipam', 'IPAM anbinden') }}
+{{ m.empty_state('🗄', 'Kein IPAM angebunden', 'Mit NetBox oder einer eigenen API stehen hier alle Netze mit VLAN, Gateway und Belegung, und zu jeder Adresse der Name aus dem IPAM. Im Bauplan wählst du dann das Netz statt die IP einzutippen.', '/settings/ipam', 'IPAM anbinden') }}
 {% else %}
 <div class="toolbar">
   <span class="muted">{{ ipam.provider }}{% if ipam.fetched_at %} · Stand {{ ipam.fetched_at|dt }}{% else %} · noch nicht abgeglichen{% endif %}</span>

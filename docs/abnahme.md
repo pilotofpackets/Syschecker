@@ -24,7 +24,7 @@ Auf einem beliebigen Rechner mit Python 3, der syschecker erreicht (z. B. dem Ma
 git clone https://github.com/pilotofpackets/syschecker.git && cd syschecker
 export SYSCHECKER_TOKEN=sc_…        # Mein Konto → API-Tokens, Rolle admin
 python3 tools/abnahme.py --url http://10.0.0.10:8000 --cluster 1 --profile ubuntu-26.04.01 \
-    --ip 10.20.38.60/24 --gateway 10.20.38.254 --vlan 38
+    --ip 10.0.30.60/24 --gateway 10.0.30.1 --vlan 30
 ```
 
 - `--cluster`: ID der Test-Umgebung (*Verwaltung → Proxmox-Umgebungen*, steht in der Adresse beim Bearbeiten).

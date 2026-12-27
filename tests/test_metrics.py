@@ -44,7 +44,7 @@ def test_metrics(app, client, api):
     db.execute("INSERT INTO jobs(host_id, type, status, created_at, finished_at) "
                "SELECT id, 'upgrade', 'failed', 1, strftime('%s','now') FROM hosts WHERE hostname = 'web01'")
     db.execute("INSERT INTO discovered_devices(mac, ip, hostname, sources, first_seen, last_seen) "
-               "VALUES('aa:bb:cc:00:00:01', '10.20.0.5', 'drucker', 'kea:dhcp1', 1, 1)")
+               "VALUES('aa:bb:cc:00:00:01', '10.50.0.5', 'drucker', 'kea:dhcp1', 1, 1)")
     r = api.get("/api/v1/metrics")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain; version=0.0.4")
     m = parse(r.text)

@@ -84,7 +84,7 @@ def test_add_and_remove_nic_later_on_vm(app, client, web, pve):
     page = web.get(f"/hosts/{hid}?tab=network").text                       # Netzwerkkarten im Reiter Netzwerk
     assert "Netzwerkkarte hinzufügen" in page and "Proxmox-VM 100" in page
     r = web.post(f"/hosts/{hid}/nics", data={"n0_bridge": "vmbr1", "n0_vlan": "20", "n0_ipv4_mode": "static",
-                                            "n0_ipv4_address": "10.20.0.9/24", "n0_ipv6_mode": "off"},
+                                            "n0_ipv4_address": "10.50.0.9/24", "n0_ipv6_mode": "off"},
                  follow_redirects=False)
     assert r.status_code == 303, r.text
     job = db.get_job(int(r.headers["location"].rsplit("/", 1)[1]))

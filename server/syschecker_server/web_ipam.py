@@ -32,7 +32,8 @@ def _test(db: Database) -> str:
 @router.get("/settings/ipam", response_class=HTMLResponse)
 def settings_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     cfg = ipam.config(db)
-    return render(request, "settings_ipam.html", cfg=ipam.masked(cfg), PROVIDERS=ipam.PROVIDERS,
+    return render(request, "settings_ipam.html", cfg=ipam.masked(cfg), PROVIDERS=ipam.PROVIDERS, LABELS=ipam.FIELD_LABELS,
+                  DEFAULTS=ipam.DEFAULTS, REQUIRED=ipam.REQUIRED,
                   snap=ipam.snapshot(db), configured=ipam.configured(cfg))
 
 
@@ -40,6 +41,9 @@ def settings_page(request: Request, user: str = Depends(web_role("admin")), db: 
 async def settings_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     form = await request.form()
     data = {k: form.get(k) or "" for k in ("provider", "url", "token", "fingerprint", "interval_minutes")}
+    if data["provider"] == "custom":
+        data.update({k: form[k] for k in ("api_header", "api_networks", "api_addresses", "api_net_addresses") if k in form})
+        data["fields"] = {k: form["f_" + k] for k in ipam.FIELDS if "f_" + k in form}
     data.update(enabled=form.get("enabled") == "1", register=form.get("register") == "1",
                 token_clear=form.get("token_clear") == "1")
     try:
@@ -162,9 +166,10 @@ def api_settings(user: str = Depends(api_role("admin")), db: Database = Depends(
 @api.put("/settings/ipam")
 def api_settings_put(body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                      db: Database = Depends(get_db)):
-    """Teiländerung, z. B. {"enabled": true, "provider": "netbox" | "intranet", "url": "https://netbox.firma.lan",
+    """Teiländerung, z. B. {"enabled": true, "provider": "netbox" | "custom", "url": "https://netbox.firma.lan",
     "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Token leer = unverändert,
-    ``token_clear`` löscht es."""
+    ``token_clear`` löscht es. Bei ``custom`` dazu ``api_header``, ``api_networks``, ``api_addresses``,
+    ``api_net_addresses`` und ``fields`` (Feldnamen der eigenen API)."""
     try:
         return ipam.masked(ipam.save_config(db, body, user))
     except ValueError as e:

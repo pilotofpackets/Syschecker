@@ -175,9 +175,9 @@ def seed(app, tmp: Path) -> dict:  # noqa: C901 - Beispieldaten am Stück
                         failed=["postfix.service"])),
         ("git01", dict(ip_last=30)),
         ("backup01", dict(os_id="rocky", os_version="9.4", ip_last=40, disk_used=81)),
-        ("lxws01", dict(role_ip="10.20.1", ip_last=101, updates=NORMAL)),
-        ("lxws02", dict(role_ip="10.20.1", ip_last=102)),
-        ("lxws03", dict(role_ip="10.20.1", ip_last=103, updates=SEC[:2])),
+        ("lxws01", dict(role_ip="10.50.1", ip_last=101, updates=NORMAL)),
+        ("lxws02", dict(role_ip="10.50.1", ip_last=102)),
+        ("lxws03", dict(role_ip="10.50.1", ip_last=103, updates=SEC[:2])),
     ]
     hosts = {}
     for name, kw in machines:
@@ -384,10 +384,10 @@ def seed_ipam(db) -> None:
                        a("10.0.0.11", "web01.firma.lan"), a("10.0.0.12", "web02.firma.lan"),
                        a("10.0.0.21", "db01.firma.lan"), a("10.0.0.25", "mx.firma.lan", "Mailserver"),
                        a("10.0.0.40", "backup01.firma.lan"), a("10.0.0.53", "dns01.firma.lan")]},
-        {"id": "20", "prefix": "10.20.1.0/24", "name": "Arbeitsplätze", "vlan": 20, "vlan_name": "clients",
-         "gateway": "10.20.1.1", "site": "Rechenzentrum Berlin", "reserved": False, "vrf": None,
-         "addresses": [a("10.20.1.1", "gw-clients", "Gateway"), a("10.20.1.101", "lxws01"),
-                       a("10.20.1.102", "lxws02"), a("10.20.1.103", "lxws03")]},
+        {"id": "20", "prefix": "10.50.1.0/24", "name": "Arbeitsplätze", "vlan": 20, "vlan_name": "clients",
+         "gateway": "10.50.1.1", "site": "Rechenzentrum Berlin", "reserved": False, "vrf": None,
+         "addresses": [a("10.50.1.1", "gw-clients", "Gateway"), a("10.50.1.101", "lxws01"),
+                       a("10.50.1.102", "lxws02"), a("10.50.1.103", "lxws03")]},
         {"id": "30", "prefix": "10.30.0.0/24", "name": "DMZ", "vlan": 30, "vlan_name": "dmz", "gateway": "10.30.0.1",
          "site": "Rechenzentrum Berlin", "reserved": True, "vrf": None, "addresses": [a("10.30.0.1", "gw-dmz")]},
         {"id": "11", "prefix": "2001:db8:10::/64", "name": "Server (IPv6)", "vlan": 10, "vlan_name": "srv",

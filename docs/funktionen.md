@@ -37,7 +37,7 @@ iPhones/iPads, baut neue Maschinen per Bauplan (Proxmox, PXE, USB), sichert Prox
   aufzugeben; das Gateway wird vorher geprüft. [bauplan.md](bauplan.md), [zero-touch.md](zero-touch.md), [pxe.md](pxe.md)
 - **Serien:** `lxws01`, `lxws02` … aus einem Bauplan (Präfix + Name + laufende Nummer, IPs aus einem Bereich),
   „Weitere Hosts dieser Serie“ per Knopf. Ein Proxmox-Template lässt sich an ein Profil binden.
-- **IPAM (NetBox oder eigene Intranet-API):** im Bauplan das Netz aus dem IPAM wählen – Maske, Gateway, VLAN und die
+- **IPAM (NetBox oder eigene API):** im Bauplan das Netz aus dem IPAM wählen – Maske, Gateway, VLAN und die
   nächste freie Adresse kommen von dort; beim Erstellen der VM trägt syschecker die Adresse ein (mit Hostname und MAC),
   steht sie dort schon unter anderem Namen, entsteht keine VM. Die Netzwerk-Seite zeigt zu jeder Adresse den Namen aus
   dem IPAM und markiert, was dort fehlt. Gelöscht wird im IPAM nie etwas. [ipam.md](ipam.md)

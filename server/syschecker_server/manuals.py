@@ -73,7 +73,7 @@ MANUALS: dict[str, Manual] = {
     "pxe": M("proxmox", T("PXE-Installation", "PXE installation"),
         T("Maschinen über das Netzwerk installieren.", "Install machines over the network."), "docs/pxe.md"),
     "ipam": M("proxmox", T("IPAM", "IPAM"),
-        T("NetBox oder die eigene Intranet-API anbinden.", "Connect NetBox or your own intranet API."),
+        T("NetBox oder eine eigene API anbinden.", "Connect NetBox or your own API."),
         "docs/ipam.md", "docs/en/ipam.md"),
     "zustand": M("watch", T("Zustand", "Health"),
         T("Speicherplatz, Dienste, Zertifikate, Last und Grenzwerte.", "Disk space, services, certificates, load and thresholds."),

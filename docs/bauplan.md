@@ -73,7 +73,7 @@ API: Feld `owner` beim Bauplan, z. B. `"owner": {"team": "Web", "contact": "Anna
 
 ### Netz aus dem IPAM
 
-Mit angebundenem IPAM (NetBox oder Intranet-API, [ipam.md](ipam.md)) gibt es bei statischer IPv4 **„Netz aus dem
+Mit angebundenem IPAM (NetBox oder eigene API, [ipam.md](ipam.md)) gibt es bei statischer IPv4 **„Netz aus dem
 IPAM“**: Maske, Gateway und VLAN kommen von dort, **„Nächste freie IP“** schlägt eine Adresse vor, die im IPAM und in
 syschecker frei ist (bei Serien auch das Ende des Bereichs). Mit **„beim Erstellen der VM im IPAM eintragen“** trägt
 syschecker die Adresse beim Erstellen der Proxmox-VM mit Hostname, MAC und Bauplan ein. Steht sie dort schon unter

@@ -1,4 +1,4 @@
-"""IPAM: NetBox und die Intranet-API – Abgleich, Rückwärtsauflösung, Auswahl im Bauplan, Prüfen und Eintragen."""
+"""IPAM: NetBox und eigene APIs – Abgleich, Rückwärtsauflösung, Auswahl im Bauplan, Prüfen und Eintragen."""
 
 import json
 import threading
@@ -97,32 +97,30 @@ def netbox():
 
 
 @pytest.fixture
-def intranet():
-    st = {"networks": [{"id": 1, "ip_networks_id": 1, "subnet_ip": "10.0.10.0", "subnet_mask": 24,
-                        "network_name": "Server Netz", "gateway_address": "10.0.10.250", "reserved": False,
-                        "vlan_number": 10, "vlan_name": "Server", "building_name": "Hauptquartier",
-                        "area_name": "Rechenzentrum"},
-                       {"id": 2, "ip_networks_id": 2, "subnet_ip": "10.0.30.0", "subnet_mask": 28,
-                        "network_name": "DMZ", "gateway_address": "0.0.0.0", "reserved": True, "vlan_number": 30}],
-          "entries": [{"id": 4, "ip_address": "10.0.10.20", "device_name": "nas-01", "fk_ip_networks_id": 1,
-                       "description": "Backup", "mac_address": "aa:bb:cc:dd:ee:01"},
-                      {"id": 5, "ip_address": "10.0.10.2", "device_name": "switch-01", "fk_ip_networks_id": 1}]}
+def custom():
+    st = {"networks": [{"id": 1, "address": "10.0.10.0", "mask": 24,
+                        "title": "Server Netz", "router": "10.0.10.250", "reserved": False,
+                        "tag": 10, "tag_name": "Server", "building": "Hauptquartier",
+                        "room": "Rechenzentrum"},
+                       {"id": 2, "address": "10.0.30.0", "mask": 28,
+                        "title": "DMZ", "router": "0.0.0.0", "reserved": True, "tag": 30}],
+          "entries": [{"id": 4, "address": "10.0.10.20", "host": "nas-01", "net": 1,
+                       "description": "Backup", "hw": "aa:bb:cc:dd:ee:01"},
+                      {"id": 5, "address": "10.0.10.2", "host": "switch-01", "net": 1}]}
 
     def route(method, path, q, body, headers):
-        if path == "/api/v1/health":
-            return 200, {"status": "ok"}
-        if headers.get("X-API-Key") != "tik_geheim":
+        if headers.get("X-API-Key") != "geheim":
             return 401, {"error": {"code": "unauthorized", "message": "Token fehlt"}}
-        if path == "/api/v1/ip-networks":
+        if path == "/v2/subnets":
             return 200, {"data": st["networks"], "meta": {"total": len(st["networks"])}}
-        if path == "/api/v1/ip-entries" and method == "GET":
+        if path == "/v2/leases" and method == "GET":
             items = st["entries"]
-            if "filter[network]" in q:
-                items = [e for e in items if str(e["fk_ip_networks_id"]) == q["filter[network]"]]
+            if "net" in q:
+                items = [e for e in items if str(e["net"]) == q["net"]]
             if "q" in q:
-                items = [e for e in items if q["q"] in e["ip_address"] or q["q"] in (e["device_name"] or "")]
+                items = [e for e in items if q["q"] in e["address"] or q["q"] in (e["host"] or "")]
             return 200, {"data": items, "meta": {"total": len(items)}}
-        if path == "/api/v1/ip-entries" and method == "POST":
+        if path == "/v2/leases" and method == "POST":
             e = dict(body, id=len(st["entries"]) + 10)
             st["entries"].append(e)
             return 201, {"data": e}
@@ -134,8 +132,17 @@ def intranet():
     f.close()
 
 
+CUSTOM = {"api_header": "X-API-Key: {key}", "api_networks": "/v2/subnets", "api_addresses": "/v2/leases",
+          "api_net_addresses": "/v2/leases?net={network}",
+          "fields": {"net_prefix": "address", "net_mask": "mask", "net_name": "title", "net_vlan": "nope, tag",
+                     "net_vlan_name": "tag_name", "net_gateway": "router", "net_site": "building, room",
+                     "addr_ip": "address", "addr_network": "net", "addr_name": "host", "addr_mac": "hw"}}
+
+
 def connect(web, provider, url, token):
-    return web.post("/settings/ipam", data={"enabled": "1", "provider": provider, "url": url, "token": token,
+    extra = {**{k: v for k, v in CUSTOM.items() if k != "fields"},
+             **{"f_" + k: v for k, v in CUSTOM["fields"].items()}} if provider == "custom" else {}
+    return web.post("/settings/ipam", data={**extra, "enabled": "1", "provider": provider, "url": url, "token": token,
                                             "register": "1", "interval_minutes": "15", "action": "test"},
                     follow_redirects=False)
 
@@ -246,9 +253,9 @@ def wait_build(app, pid):
     return app.state.db.get_plan(pid)
 
 
-def test_build_registers_with_intranet_and_blocks_conflict(web, app, pve, intranet):
+def test_build_registers_with_custom_and_blocks_conflict(web, app, pve, custom):
     configure_pve(web, pve)
-    r = connect(web, "intranet", intranet.url, "tik_geheim")
+    r = connect(web, "custom", custom.url, "geheim")
     assert "msg=" in r.headers["location"], r.headers["location"]
     nets = {n["prefix"]: n for n in ipam.networks(app.state.db)}
     assert nets["10.0.10.0/24"]["gateway"] == "10.0.10.250" and nets["10.0.30.0/28"]["gateway"] == ""
@@ -262,9 +269,9 @@ def test_build_registers_with_intranet_and_blocks_conflict(web, app, pve, intran
     pid = int(r.headers["location"].split("/")[2].split("?")[0])
     row = wait_build(app, pid)
     assert row["status"] == "installiert", row["log"]
-    entry = intranet.state["entries"][-1]
-    assert entry["ip_address"] == "10.0.10.21" and entry["device_name"] == "app21"
-    assert entry["fk_ip_networks_id"] == 1 and entry["mac_address"] == row["plan"]["mac"]
+    entry = custom.state["entries"][-1]
+    assert entry["address"] == "10.0.10.21" and entry["host"] == "app21"
+    assert entry["net"] == 1 and entry["hw"] == row["plan"]["mac"]
     assert "10.0.10.21 im IPAM als app21 eingetragen" in row["log"]
     # Adresse im IPAM unter anderem Namen: keine VM
     before = len([c for c in pve.calls if c[1].endswith("/clone")])
@@ -276,7 +283,7 @@ def test_build_registers_with_intranet_and_blocks_conflict(web, app, pve, intran
     assert "10.0.10.20 ist im IPAM schon vergeben an „nas-01“" in row["log"] and "keine VM angelegt" in row["log"]
     assert len([c for c in pve.calls if c[1].endswith("/clone")]) == before
     # IPAM nicht erreichbar: nur Hinweis, VM entsteht trotzdem
-    intranet.close()
+    custom.close()
     r = web.post("/plans", data=plan_form(method="proxmox", hostname="app23", px_node="pve1", px_template="9000",
                                           ipv4_address="10.0.10.23", ipv4_gateway="10.0.10.250"), follow_redirects=False)
     row = wait_build(app, int(r.headers["location"].split("/")[2].split("?")[0]))
@@ -284,16 +291,16 @@ def test_build_registers_with_intranet_and_blocks_conflict(web, app, pve, intran
     assert "IPAM nicht erreichbar" in row["log"]
 
 
-def test_api(api, app, intranet):
+def test_api(api, app, custom):
     assert api.get("/api/v1/ipam").json() == {"configured": False, "provider": None, "fetched_at": None, "error": "",
                                               "networks": []}
     assert api.put("/api/v1/settings/ipam", json={"enabled": True, "provider": "foo"}).status_code == 400
-    r = api.put("/api/v1/settings/ipam", json={"enabled": True, "provider": "intranet", "url": intranet.url,
-                                               "token": "tik_geheim", "register": False})
+    r = api.put("/api/v1/settings/ipam", json={"enabled": True, "provider": "custom", **CUSTOM, "url": custom.url,
+                                               "token": "geheim", "register": False})
     assert r.status_code == 200 and r.json()["token_set"] is True and "token" not in r.json()
     assert "2 Netze" in api.post("/api/v1/settings/ipam/test").json()["message"]
     st = api.get("/api/v1/ipam").json()
-    assert st["configured"] and st["provider"] == "intranet" and len(st["networks"]) == 2
+    assert st["configured"] and st["provider"] == "custom" and len(st["networks"]) == 2
     assert st["networks"][0]["addresses"][0]["name"] in ("switch-01", "nas-01")
     assert api.post("/api/v1/ipam/sync").json()["addresses"] == 2
     assert api.get("/api/v1/ipam/networks/1/free", params={"count": 1}).json()["ips"] == ["10.0.10.1"]
@@ -307,7 +314,7 @@ def test_api(api, app, intranet):
     assert app.state.db.get_plan(pid)["plan"]["network"]["ipam"]["network_id"] == "1"
     assert "eingetragen" in api.post(f"/api/v1/plans/{pid}/ipam").json()["message"]
     assert "schon als db05" in api.post(f"/api/v1/plans/{pid}/ipam").json()["message"]
-    intranet.state["entries"].append({"ip_address": "10.0.10.41", "device_name": "alt", "fk_ip_networks_id": 1})
+    custom.state["entries"].append({"address": "10.0.10.41", "host": "alt", "net": 1})
     plan["hostname"], plan["network"]["ipv4"]["address"] = "db06", "10.0.10.41/24"
     pid = api.post("/api/v1/plans", json=plan).json()["plan_id"]
     assert api.post(f"/api/v1/plans/{pid}/ipam").status_code == 409
@@ -389,12 +396,12 @@ def test_ipv6_netbox_plan_and_network_page(web, client, app, netbox):
     assert "2001:db8:10::30" not in series.taken_ips(db, with_ipam=False)          # Serien: nur IPv4
 
 
-def test_ipv6_intranet_and_conflict_before_build(app, web, intranet):
-    intranet.state["networks"].append({"id": 3, "ip_networks_id": 3, "subnet_ip": "2001:db8:30::", "subnet_mask": 64,
-                                       "network_name": "DMZ v6", "gateway_address": "::", "reserved": False})
-    intranet.state["entries"].append({"id": 9, "ip_address": "2001:DB8:30::5", "device_name": "mail01",
-                                      "fk_ip_networks_id": 3})
-    connect(web, "intranet", intranet.url, "tik_geheim")
+def test_ipv6_custom_and_conflict_before_build(app, web, custom):
+    custom.state["networks"].append({"id": 3, "address": "2001:db8:30::", "mask": 64,
+                                       "title": "DMZ v6", "router": "::", "reserved": False})
+    custom.state["entries"].append({"id": 9, "address": "2001:DB8:30::5", "host": "mail01",
+                                      "net": 3})
+    connect(web, "custom", custom.url, "geheim")
     db = app.state.db
     net = ipam.network(db, "3")
     assert net["family"] == 6 and net["prefix"] == "2001:db8:30::/64" and net["gateway"] == ""
@@ -408,6 +415,61 @@ def test_ipv6_intranet_and_conflict_before_build(app, web, intranet):
     plan["network"]["ipv6"]["address"] = "2001:db8:30::6/64"
     plan["network"]["ipam6"] = {"network_id": "3", "register": True}
     ipam.before_build(db, 1, plan, notes.append)
-    entry = intranet.state["entries"][-1]
-    assert entry["ip_address"] == "2001:db8:30::6" and entry["fk_ip_networks_id"] == 3
+    entry = custom.state["entries"][-1]
+    assert entry["address"] == "2001:db8:30::6" and entry["net"] == 3
     assert any("2001:db8:30::6 im IPAM als app30 eingetragen" in n for n in notes)
+
+
+def test_custom_api_defaults_validation_and_old_settings(web, api, app):
+    seen = []
+
+    def route(method, path, q, body, headers):
+        seen.append((method, path, headers.get("Authorization"), headers.get("X-API-Key"), body))
+        if path == "/networks":
+            return 200, [{"id": "lan-a", "prefix": "10.0.10.0/24", "vlan": 10}]
+        if path == "/addresses":
+            return 200, {"items": [{"ip": "10.0.10.5", "name": "nas"}, {"ip": "192.0.2.1", "name": "fremd"}]}
+        if path == "/api/v1/ip-networks":
+            return 200, {"data": [{"id": 1, "subnet_ip": "10.0.40.0", "subnet_mask": 24, "network_name": "Alt"}]}
+        if path == "/api/v1/ip-entries":
+            return 200, {"data": [{"ip_address": "10.0.40.7", "device_name": "alt01", "fk_ip_networks_id": 1}]}
+        if path == "/falsch":
+            return 200, {"data": [{"cidr": "10.0.10.0/24", "key": 1}]}
+        return 200, {"status": "ok"}
+
+    f = _Fake(route)
+    db = app.state.db
+    try:
+        # Vorgaben: Liste ohne Umschlag, Adresse ohne Netz-Kennung landet im passenden Netz, sonst nirgends
+        body = {"enabled": True, "provider": "custom", "url": f.url, "token": "abc"}
+        assert api.put("/api/v1/settings/ipam", json=body).status_code == 200
+        r = api.post("/api/v1/settings/ipam/test")
+        assert r.status_code == 200 and "1 Netze, 1 Adressen" in r.json()["message"], r.text
+        assert seen[0][2] == "Bearer abc"
+        assert ipam.free_ips(db, "lan-a", 1)["ips"] == ["10.0.10.1"]
+        net = ipam.network(db, "lan-a")
+        api.put("/api/v1/settings/ipam", json={"fields": {"addr_ip": "addr.v4", "addr_mac": ""}})
+        ipam.provider(ipam.config(db)).create(net, "10.0.10.9", "app9", "Test", "aa:bb:cc:dd:ee:ff")
+        assert seen[-1][0] == "POST" and seen[-1][4] == {"addr": {"v4": "10.0.10.9"}, "network_id": "lan-a",
+                                                         "name": "app9", "description": "Test"}
+        # Falsche Feldnamen bzw. keine Liste: verständliche Meldung mit den gelieferten Feldern
+        api.put("/api/v1/settings/ipam", json={"api_networks": "/falsch"})
+        r = api.post("/api/v1/settings/ipam/test")
+        assert r.status_code == 502 and "cidr, key" in r.json()["detail"]
+        api.put("/api/v1/settings/ipam", json={"api_networks": "/nichts"})
+        assert "keine Liste" in api.post("/api/v1/settings/ipam/test").json()["detail"]
+        for bad in ({"api_header": "X-API-Key: fest"}, {"api_header": "X: {key}\r\nY: 1"}, {"api_networks": "networks"},
+                    {"api_net_addresses": "/addresses"}, {"fields": {"foo": "x"}}, {"fields": {"net_id": "a b"}},
+                    {"fields": "x"}):
+            assert api.put("/api/v1/settings/ipam", json=bad).status_code == 400, bad
+        # Einstellungen bis 0.17.2 (festes Format) laufen weiter und stehen ausgefüllt im Formular
+        db.set_setting("ipam_config", json.dumps({"enabled": True, "provider": "intranet", "url": f.url + "/api/v1",
+                                                  "token": "alt"}))
+        assert "1 Netze, 1 Adressen" in api.post("/api/v1/settings/ipam/test").json()["message"]
+        assert seen[-1][3] == "alt" and ipam.lookup(db)["10.0.40.7"]["name"] == "alt01"
+        page = web.get("/settings/ipam").text
+        assert "Eigene API" in page and 'value="subnet_ip"' in page
+        assert api.put("/api/v1/settings/ipam", json={"interval_minutes": 30}).json()["provider"] == "custom"
+        assert ipam.config(db)["fields"]["net_prefix"] == "subnet_ip"
+    finally:
+        f.close()

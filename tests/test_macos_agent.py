@@ -23,7 +23,7 @@ IFCONFIG = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
 en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
 \tether a4:83:e7:12:34:56
 \tinet6 fe80::1c2b:3d4e:5f60:7182%en0 prefixlen 64 secured scopeid 0xb
-\tinet 10.20.0.42 netmask 0xffffff00 broadcast 10.20.0.255
+\tinet 10.50.0.42 netmask 0xffffff00 broadcast 10.50.0.255
 \tmedia: autoselect
 \tstatus: active
 awdl0: flags=8843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST> mtu 1500
@@ -35,7 +35,7 @@ LSOF = "\n".join(["p88", "csshd", "f5", "tIPv4", "PTCP", "n*:22", "f6", "tIPv6",
                   "p412", "crapportd", "f7", "tIPv4", "PTCP", "n*:49152",
                   "p500", "cnode", "f20", "tIPv4", "PTCP", "n127.0.0.1:3000",
                   "p600", "cmDNSResponder", "f9", "tIPv4", "PUDP", "n*:5353",
-                  "f10", "tIPv4", "PUDP", "n10.20.0.42:5353->224.0.0.251:5353",
+                  "f10", "tIPv4", "PUDP", "n10.50.0.42:5353->224.0.0.251:5353",
                   "p700", "cZoom", "f30", "tIPv4", "PTCP", "n*:8801"])
 PS = """   88 /usr/sbin/sshd
   412 /System/Library/CoreServices/rapportd.app/Contents/MacOS/rapportd
@@ -116,14 +116,14 @@ CMDS = [
                     "read-only, journaled, noowners)\n"
                     "/dev/disk8s1 on /Volumes/Firefox (hfs, local, nodev, nosuid, read-only, noowners, quarantine, "
                     "mounted by anna)"),
-    ("ifconfig -a", IFCONFIG), ("ipconfig getpacket 'en0'", "op = BOOTREPLY\ndomain_name_server (ip_mult): {10.20.0.10, 10.20.0.11}\n"
-                                  "router (ip_mult): {10.20.0.1}"),
-    ("route -n get -inet6 default", ""), ("route -n get default", "   route to: default\n    gateway: 10.20.0.1\n  interface: en0"),
+    ("ifconfig -a", IFCONFIG), ("ipconfig getpacket 'en0'", "op = BOOTREPLY\ndomain_name_server (ip_mult): {10.50.0.10, 10.50.0.11}\n"
+                                  "router (ip_mult): {10.50.0.1}"),
+    ("route -n get -inet6 default", ""), ("route -n get default", "   route to: default\n    gateway: 10.50.0.1\n  interface: en0"),
     ("ps -axo", PS), ("lsof", LSOF),
     ("--getglobalstate", "Firewall is enabled. (State = 1)"), ("--getblockall", "Firewall has block all state set to disabled."),
     ("--getallowsigned", "Automatically allow built-in signed software ENABLED.\nAutomatically allow downloaded signed software DISABLED."),
     ("--getstealthmode", "Firewall stealth mode is off"), ("--listapps", LISTAPPS),
-    ("scutil --dns", "resolver #1\n  search domain[0] : firma.lan\n  nameserver[0] : 10.20.0.10\n  nameserver[1] : 10.20.0.11"),
+    ("scutil --dns", "resolver #1\n  search domain[0] : firma.lan\n  nameserver[0] : 10.50.0.10\n  nameserver[1] : 10.50.0.11"),
     ("dscl . -readall", DSCL), ("dscl . -read /Groups/admin", "GroupMembership: root it-admin"),
     ("GuestEnabled", "0"), ("fdesetup status", "FileVault is On."), ("spctl --status", "assessments enabled"),
     ("csrutil status", "System Integrity Protection status: enabled."),
@@ -181,13 +181,13 @@ def test_report_from_macos_commands(tmp_path):
     assert [d["mount"] for d in rep["disks"]] == ["/", "/Volumes/Backup"]                    # Daten-Volume als /
     ifs = {i["name"]: i for i in rep["net"]["interfaces"]}
     assert set(ifs) == {"en0", "utun3"}                                                      # lo0/awdl0 weg
-    assert ifs["en0"]["addresses"][1] == {"family": "inet", "address": "10.20.0.42", "prefix": 24, "scope": "global",
+    assert ifs["en0"]["addresses"][1] == {"family": "inet", "address": "10.50.0.42", "prefix": 24, "scope": "global",
                                           "dynamic": True}
-    assert rep["net"]["routes"] == [{"dst": "default", "gateway": "10.20.0.1", "dev": "en0", "family": "inet"}]
+    assert rep["net"]["routes"] == [{"dst": "default", "gateway": "10.50.0.1", "dev": "en0", "family": "inet"}]
     # DNS-Server kommen per DHCP, die Suchdomäne ist fest eingetragen (nicht im DHCP-Paket)
-    assert rep["net"]["dns"] == {"servers": ["10.20.0.10", "10.20.0.11"], "search": ["firma.lan"],
+    assert rep["net"]["dns"] == {"servers": ["10.50.0.10", "10.50.0.11"], "search": ["firma.lan"],
                                  "servers_source": "dhcp", "search_source": "static",
-                                 "servers_dhcp": ["10.20.0.10", "10.20.0.11"], "servers_static": []}
+                                 "servers_dhcp": ["10.50.0.10", "10.50.0.11"], "servers_static": []}
     ports = {(p["proto"], p["port"]): p for p in rep["net"]["listening"]}
     assert set(ports) == {("tcp", 22), ("tcp6", 22), ("tcp", 49152), ("tcp", 3000), ("udp", 5353), ("tcp", 8801)}
     assert ports[("tcp", 8801)]["path"] == "/Applications/zoom.us.app/Contents/MacOS/zoom.us"

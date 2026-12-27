@@ -254,7 +254,7 @@ def sms_gateway():
 def test_sms_gateway_any_http(sms_gateway, app, api, web):
     url, got = sms_gateway
     subj, body = "🔴 [syschecker] web01: offline", "kein Lebenszeichen seit 10 min\n\nhttps://x/hosts/h1"
-    # JSON-Gateway mit Anmelde-Header (z. B. eigene Intranet-API, auch mit Empfängergruppe)
+    # JSON-Gateway mit Anmelde-Header (z. B. eigener Dienst, auch mit Empfängergruppe)
     conf = {"url": url + "/api/v1/sms", "header": "Authorization: Bearer {key}", "key": "tik_abc",
             "body": '{"to": "{to}", "text": "{text}", "truncate": true}', "recipients": "+49 151 1234567, Bereitschaft"}
     notify.send_sms(conf, subj, body, ITEMS)

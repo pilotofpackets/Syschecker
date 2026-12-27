@@ -12,7 +12,7 @@ Passwörter werden nur für diesen Vorgang benutzt und nicht gespeichert. Als �
   {% if device %}<p>Aus Gefundene Geräte: <strong>{{ device.hostname or device.ip }}</strong> <span class="muted">{{ device.ip }} {{ device.mac }}</span></p>{% endif %}
   <form method="post" action="/clients/push/hostkey" class="form-row">
     <input type="hidden" name="device_id" value="{{ f.device_id }}">
-    <label>Adresse<input name="address" value="{{ f.address }}" required placeholder="10.20.0.30 oder nb-anna.firma.lan"></label>
+    <label>Adresse<input name="address" value="{{ f.address }}" required placeholder="10.50.0.30 oder nb-anna.firma.lan"></label>
     <label>Port<input name="port" type="number" value="{{ f.port or 22 }}" style="width:80px"></label>
     <label>Benutzer<input name="user" value="{{ f.user }}" required placeholder="root oder Benutzer mit sudo" autocomplete="off"></label>
     <button type="submit" class="secondary">Server-Schlüssel abrufen</button>

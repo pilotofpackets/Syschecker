@@ -289,11 +289,11 @@ def test_chrony_only_given_servers_and_reapplied_after_install(tmp_path, monkeyp
     conf.parent.mkdir(parents=True)
     conf.write_text(POOL + "sourcedir /run/chrony-dhcp\nsourcedir /etc/chrony/sources.d\n")
     calls = fake_run(monkeypatch, active=("chrony",))
-    state = {"ntp_servers": ["10.20.30.11", "ntp.firma.lan"]}
+    state = {"ntp_servers": ["10.50.30.11", "ntp.firma.lan"]}
     assert agent.ntp_config_missing(str(tmp_path))
     out = agent.reapply_ntp(state, str(tmp_path))
     text = conf.read_text()
-    assert "erneut angewendet" in out and "server 10.20.30.11 iburst" in text and "server ntp.firma.lan iburst" in text
+    assert "erneut angewendet" in out and "server 10.50.30.11 iburst" in text and "server ntp.firma.lan iburst" in text
     assert "#syschecker-off# sourcedir /run/chrony-dhcp" in text and "#syschecker-off# pool ntp.ubuntu.com" in text
     assert not agent.ntp_config_missing(str(tmp_path)) and agent.reapply_ntp(state, str(tmp_path)) == ""
     assert ["systemctl", "restart", "chrony"] in calls
@@ -321,12 +321,12 @@ def test_apt_waits_for_dpkg_lock(monkeypatch):
 
 def test_static_ip_takes_expected_dns_from_profile():
     # nur „Erwartete DNS-Server“ im Profil eingetragen: Bauplan mit statischer IP übernimmt diese
-    profile = {"expected_dns": "10.20.1.53\n10.20.1.54  # zweiter\n", "install": {}}
+    profile = {"expected_dns": "10.50.1.53\n10.50.1.54  # zweiter\n", "install": {}}
     plan = {"method": "proxmox", "network": {"dns": "", "search": "",
-                                            "ipv4": {"mode": "static", "address": "10.20.1.130/24",
-                                                     "gateway": "10.20.1.1"}}}
+                                            "ipv4": {"mode": "static", "address": "10.50.1.130/24",
+                                                     "gateway": "10.50.1.1"}}}
     plan = hostplan.with_profile_defaults(plan, profile)
-    assert plan["network"]["dns"] == ["10.20.1.53", "10.20.1.54"]
-    assert hostplan.normalize_network(plan["network"])["dns"] == ["10.20.1.53", "10.20.1.54"]
+    assert plan["network"]["dns"] == ["10.50.1.53", "10.50.1.54"]
+    assert hostplan.normalize_network(plan["network"])["dns"] == ["10.50.1.53", "10.50.1.54"]
     with pytest.raises(hostplan.PlanError, match="Profil"):
-        hostplan.normalize_network({"ipv4": {"mode": "static", "address": "10.20.1.130/24", "gateway": "10.20.1.1"}})
+        hostplan.normalize_network({"ipv4": {"mode": "static", "address": "10.50.1.130/24", "gateway": "10.50.1.1"}})

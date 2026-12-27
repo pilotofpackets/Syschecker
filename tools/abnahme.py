@@ -17,7 +17,7 @@ Nur Python-Standardbibliothek. Braucht ein persönliches API-Token mit Rolle adm
 
   export SYSCHECKER_TOKEN=sc_…
   python3 tools/abnahme.py --url http://10.0.0.10:8000 --cluster 1 --profile ubuntu-26.04.01 \\
-      --ip 10.20.38.60/24 --gateway 10.20.38.254 --vlan 38
+      --ip 10.0.30.60/24 --gateway 10.0.30.1 --vlan 30
 
 Die Ausgabe steht zusätzlich in abnahme-<Zeitpunkt>.log – diese Datei an den Entwickler schicken.
 """
@@ -307,7 +307,7 @@ def main(argv=None):
     p.add_argument("--bridge", help="Bridge (leer = Standard der Umgebung)")
     p.add_argument("--storage", help="Storage für die Platte (leer = Standard der Umgebung)")
     p.add_argument("--vlan", help="VLAN-Tag")
-    p.add_argument("--ip", help="feste IPv4 mit Präfix, z. B. 10.20.38.60/24 (leer = DHCP)")
+    p.add_argument("--ip", help="feste IPv4 mit Präfix, z. B. 10.0.30.60/24 (leer = DHCP)")
     p.add_argument("--gateway", help="Gateway bei fester IPv4")
     p.add_argument("--dns", help="DNS-Server, mit Komma getrennt")
     p.add_argument("--hostname", help="Name der Test-VM (Standard: abnMMTTHHMM)")

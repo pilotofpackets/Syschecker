@@ -435,7 +435,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/settings/health` | admin | Health Get |
 | PUT | `/api/v1/settings/health` | admin | Grenzwerte (Teiländerung); danach werden alle Hosts neu bewertet. |
 | GET | `/api/v1/settings/ipam` | admin | Einstellungen der IPAM-Anbindung, das Token nur als ``token_set``. |
-| PUT | `/api/v1/settings/ipam` | admin | Teiländerung, z. B. {"enabled": true, "provider": "netbox" / "intranet", "url": "https://netbox.firma.lan", "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Token leer = unverändert, ``token_cl |
+| PUT | `/api/v1/settings/ipam` | admin | Teiländerung, z. B. {"enabled": true, "provider": "netbox" / "custom", "url": "https://netbox.firma.lan", "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Token leer = unverändert, ``token_clea |
 | POST | `/api/v1/settings/ipam/test` | admin | Verbindung prüfen und gleich abgleichen. |
 | GET | `/api/v1/settings/notify` | admin | Notify Get |
 | PUT | `/api/v1/settings/notify` | admin | Teiländerung, z. B. {"email": {"enabled": true, "host": "smtp.firma.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Weitere Kanäle: teams (webhook_u |

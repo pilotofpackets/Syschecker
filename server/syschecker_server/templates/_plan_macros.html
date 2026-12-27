@@ -169,7 +169,7 @@ function addUser() {
     <label class="field">VLAN (leer = ohne)<input name="n{{ i }}_vlan" type="number" min="1" max="4094" value="{{ n.vlan or '' }}"></label>
     <label class="field">Name im System{{ ' (optional)' }}<input name="n{{ i }}_iface" value="{{ n.interface or '' }}" placeholder="z. B. ens19 (PXE/USB: Pflicht)"></label>
     <label class="field">IPv4<select name="n{{ i }}_ipv4_mode">{% for v, l in [('dhcp', 'DHCP'), ('static', 'statisch')] %}<option value="{{ v }}" {{ 'selected' if (v4.mode or 'dhcp') == v }}>{{ l }}</option>{% endfor %}</select></label>
-    <label class="field">IPv4-Adresse/Präfix<input name="n{{ i }}_ipv4_address" value="{{ v4.address or '' }}" placeholder="10.20.0.5/24"></label>
+    <label class="field">IPv4-Adresse/Präfix<input name="n{{ i }}_ipv4_address" value="{{ v4.address or '' }}" placeholder="10.50.0.5/24"></label>
     <label class="field" title="Meist leer lassen – sonst entsteht eine zweite Standard-Route">Gateway (meist leer)<input name="n{{ i }}_ipv4_gateway" value="{{ v4.gateway or '' }}"></label>
     <label class="field">IPv6<select name="n{{ i }}_ipv6_mode">{% for v, l in [('off', 'aus'), ('auto', 'automatisch (SLAAC)'), ('dhcp', 'DHCPv6'), ('static', 'statisch')] %}<option value="{{ v }}" {{ 'selected' if (v6.mode or 'off') == v }}>{{ l }}</option>{% endfor %}</select></label>
     <label class="field">IPv6-Adresse/Präfix<input name="n{{ i }}_ipv6_address" value="{{ v6.address or '' }}" placeholder="2001:db8:20::5/64"></label>

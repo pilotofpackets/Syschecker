@@ -16,20 +16,20 @@ NET = {"interfaces": [
     {"name": "docker0", "state": "up", "addresses": [{"family": "inet", "address": "172.17.0.1", "prefix": 16,
                                                      "scope": "global"}]},
     {"name": "eth0", "state": "up", "mac": "52:54:00:aa:bb:cc", "speed": "1000",
-     "addresses": [{"family": "inet", "address": "10.20.1.15", "prefix": 24, "scope": "global", "dynamic": True},
+     "addresses": [{"family": "inet", "address": "10.50.1.15", "prefix": 24, "scope": "global", "dynamic": True},
                    {"family": "inet6", "address": "fe80::1", "prefix": 64, "scope": "link"}]},
     {"name": "eth1", "state": "up", "addresses": [{"family": "inet", "address": "192.168.5.2", "prefix": 24,
                                                   "scope": "global"}]}],
-    "routes": [{"dst": "default", "gateway": "10.20.1.1", "dev": "eth0", "metric": 100, "family": "inet"},
-               {"dst": "10.20.1.0/24", "dev": "eth0", "family": "inet"}],
-    "dns": {"servers": ["10.20.0.10", "1.1.1.1"], "search": ["firma.lan"], "servers_source": "mixed",
+    "routes": [{"dst": "default", "gateway": "10.50.1.1", "dev": "eth0", "metric": 100, "family": "inet"},
+               {"dst": "10.50.1.0/24", "dev": "eth0", "family": "inet"}],
+    "dns": {"servers": ["10.50.0.10", "1.1.1.1"], "search": ["firma.lan"], "servers_source": "mixed",
             "search_source": "dhcp"}}
 
 
 def test_summary_picks_default_route_card():
     s = netinfo.summary({"net": NET})
-    assert s["iface"] == "eth0" and s["gateway4"] == "10.20.1.1" and s["mac"] == "52:54:00:aa:bb:cc"
-    assert s["v4"] == [{"address": "10.20.1.15", "prefix": 24, "dhcp": True}] and s["v6"] == []
+    assert s["iface"] == "eth0" and s["gateway4"] == "10.50.1.1" and s["mac"] == "52:54:00:aa:bb:cc"
+    assert s["v4"] == [{"address": "10.50.1.15", "prefix": 24, "dhcp": True}] and s["v6"] == []
     assert s["dns_source"] == "mixed" and s["search_source"] == "dhcp"
     assert s["others"] == ["eth1"]                                  # lo und docker0 zählen nicht
     # ohne Standardroute: erste Karte mit globaler Adresse; unbekannte Herkunft bleibt leer
@@ -41,18 +41,18 @@ def test_summary_picks_default_route_card():
 
 def test_linux_agent_dns_source_from_leases(tmp_path, monkeypatch):
     nm = tmp_path / "internal-abc-eth0.lease"
-    nm.write_text("# This is private data.\nADDRESS=10.20.1.15\nDNS=10.20.0.10 10.20.0.11\nDOMAINNAME=firma.lan\n")
+    nm.write_text("# This is private data.\nADDRESS=10.50.1.15\nDNS=10.50.0.10 10.50.0.11\nDOMAINNAME=firma.lan\n")
     dh = tmp_path / "dhclient.eth1.leases"
     dh.write_text('lease {\n  option domain-name-servers 9.9.9.9;\n}\nlease {\n  option domain-name-servers '
                   '192.168.5.1,192.168.5.2;\n  option domain-search "ad.firma.lan.", "firma.lan.";\n}\n')
     monkeypatch.setattr(agent, "DHCP_LEASES_KV", (str(tmp_path / "internal-*.lease"),))
     monkeypatch.setattr(agent, "DHCP_LEASES_DHCLIENT", (str(tmp_path / "dhclient*.leases"),))
     lease = agent.dhcp_dns()
-    assert lease["found"] and lease["servers"] == ["10.20.0.10", "10.20.0.11", "192.168.5.1", "192.168.5.2"]
+    assert lease["found"] and lease["servers"] == ["10.50.0.10", "10.50.0.11", "192.168.5.1", "192.168.5.2"]
     assert lease["search"] == ["firma.lan", "ad.firma.lan", "firma.lan"]           # nur die letzte dhclient-Lease
     ifaces = NET["interfaces"]
-    assert agent.dns_with_source({"servers": ["10.20.0.10"], "search": ["firma.lan"]}, ifaces)["servers_source"] == "dhcp"
-    out = agent.dns_with_source({"servers": ["10.20.0.10", "1.1.1.1"], "search": ["corp.lan"]}, ifaces)
+    assert agent.dns_with_source({"servers": ["10.50.0.10"], "search": ["firma.lan"]}, ifaces)["servers_source"] == "dhcp"
+    out = agent.dns_with_source({"servers": ["10.50.0.10", "1.1.1.1"], "search": ["corp.lan"]}, ifaces)
     assert out["servers_source"] == "mixed" and out["search_source"] == "static"
     # keine Lease: ohne DHCP-Adresse statisch, mit DHCP-Adresse unbekannt (nicht raten)
     none = {"servers": [], "search": [], "found": False}
@@ -71,11 +71,11 @@ def test_overview_tiles(app, client, web):
     rep["net"] = NET
     assert a.post("/api/v1/agent/report", json=rep).status_code == 200
     page = web.get(f"/hosts/{creds['host_id']}").text
-    assert "10.20.1.1" in page and "automatisch (DHCP)" in page
+    assert "10.50.1.1" in page and "automatisch (DHCP)" in page
     # gemischt: je Server die Herkunft und was der DHCP-Server gemeldet hat (statt nur „teils, teils“)
     import json as _json
     db.execute("UPDATE hosts SET facts_json = REPLACE(facts_json, '\"servers_source\": \"mixed\"', "
-               "'\"servers_source\": \"mixed\", \"servers_dhcp\": [\"10.20.0.10\"]') WHERE id = ?", (creds["host_id"],))
+               "'\"servers_source\": \"mixed\", \"servers_dhcp\": [\"10.50.0.10\"]') WHERE id = ?", (creds["host_id"],))
     assert _json.loads(db.one("SELECT facts_json FROM hosts WHERE id = ?", (creds["host_id"],))["facts_json"])["net"]["dns"]["servers_dhcp"]
     page = web.get(f"/hosts/{creds['host_id']}").text
     assert "vom DHCP-Server gemeldet" in page and ">statisch<" in page
@@ -99,7 +99,7 @@ def test_static_dns_wins_over_coincidence(tmp_path, monkeypatch):
     """Fest eingetragene DNS-Server, von denen einer zufällig auch in der DHCP-Vorgabe steht: statisch, nicht gemischt."""
     plan = tmp_path / "50-cloud-init.yaml"
     plan.write_text("network:\n  ethernets:\n    eth0:\n      dhcp4: true\n      nameservers:\n"
-                    "        addresses: [10.20.30.11, \"10.20.30.12\"]\n        search: [firma.lan]\n")
+                    "        addresses: [10.50.30.11, \"10.50.30.12\"]\n        search: [firma.lan]\n")
     nm = tmp_path / "Firma.nmconnection"
     nm.write_text("[ipv4]\nmethod=auto\ndns=10.1.1.1;10.1.1.2;\ndns-search=corp.lan;\nignore-auto-dns=true\n")
     import glob as _glob
@@ -115,16 +115,16 @@ def test_static_dns_wins_over_coincidence(tmp_path, monkeypatch):
         return real(pattern, *a, **k)
     monkeypatch.setattr(_glob, "glob", fake)
     manual = agent.static_dns()
-    assert manual["servers"] == ["10.20.30.11", "10.20.30.12", "10.1.1.1", "10.1.1.2"]
+    assert manual["servers"] == ["10.50.30.11", "10.50.30.12", "10.1.1.1", "10.1.1.2"]
     assert manual["search"] == ["firma.lan", "corp.lan"]
-    lease = {"servers": ["10.10.20.1", "10.20.30.11"], "search": ["dynamic.firma.de"], "found": True}
-    out = agent.dns_with_source({"servers": ["10.20.30.11", "10.20.30.12"], "search": ["firma.lan"]},
+    lease = {"servers": ["10.0.99.1", "10.50.30.11"], "search": ["dynamic.firma.de"], "found": True}
+    out = agent.dns_with_source({"servers": ["10.50.30.11", "10.50.30.12"], "search": ["firma.lan"]},
                                 NET["interfaces"], lease)
     assert out["servers_source"] == "static" and out["search_source"] == "static"
-    assert out["servers_dhcp"] == ["10.10.20.1", "10.20.30.11"]
+    assert out["servers_dhcp"] == ["10.0.99.1", "10.50.30.11"]
     # nur DHCP: dhcp
     monkeypatch.setattr(_glob, "glob", lambda p, *a, **k: [] if p.startswith("/etc/") else real(p, *a, **k))
-    out = agent.dns_with_source({"servers": ["10.10.20.1", "10.20.30.11"]}, NET["interfaces"], lease)
+    out = agent.dns_with_source({"servers": ["10.0.99.1", "10.50.30.11"]}, NET["interfaces"], lease)
     assert out["servers_source"] == "dhcp"
 
 

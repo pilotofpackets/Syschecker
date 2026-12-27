@@ -449,9 +449,9 @@ def test_ensure_user_files_in_fake_root(tmp_path):
 
 
 NET_STATIC_VLAN = {"vlan": 20, "mtu": 1500,
-                   "ipv4": {"mode": "static", "address": "10.20.0.5/24", "gateway": "10.20.0.1"},
+                   "ipv4": {"mode": "static", "address": "10.50.0.5/24", "gateway": "10.50.0.1"},
                    "ipv6": {"mode": "static", "address": "2001:db8:20::5/64", "gateway": "2001:db8:20::1"},
-                   "dns": ["10.20.0.53", "2001:db8::53"], "search": ["lan"]}
+                   "dns": ["10.50.0.53", "2001:db8::53"], "search": ["lan"]}
 NET_DHCP = {"ipv4": {"mode": "dhcp"}, "ipv6": {"mode": "off"}, "dns": [], "search": []}
 
 
@@ -471,8 +471,8 @@ def test_netplan_validated_by_netplan_generate(tmp_path):
         units = list((root / "run/systemd/network").glob("*.network"))
         content = "".join(u.read_text() for u in units)
         if net is NET_STATIC_VLAN:
-            assert "Address=10.20.0.5/24" in content and "Gateway=10.20.0.1" in content and "VLAN=eth0.20" in content
-            assert "DNS=10.20.0.53" in content and "Domains=lan" in content
+            assert "Address=10.50.0.5/24" in content and "Gateway=10.50.0.1" in content and "VLAN=eth0.20" in content
+            assert "DNS=10.50.0.53" in content and "Domains=lan" in content
         else:
             assert "DHCP=ipv4" in content and "LinkLocalAddressing=no" in content
 
@@ -488,14 +488,14 @@ def test_ifupdown_validated_by_ifquery(tmp_path):
     f.write_text(text.replace("source /etc/network/interfaces.d/*\n", ""))
     r = subprocess.run(["ifquery", "-i", str(f), "eth0.20"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    assert "address: 10.20.0.5" in r.stdout and "netmask: 255.255.255.0" in r.stdout and "gateway: 10.20.0.1" in r.stdout
+    assert "address: 10.50.0.5" in r.stdout and "netmask: 255.255.255.0" in r.stdout and "gateway: 10.50.0.1" in r.stdout
 
 
 def test_nm_keyfiles():
     files = agent.render_nm_keyfiles(NET_STATIC_VLAN, "ens18")
     vlan = files["syschecker-ens18.20.nmconnection"]
     assert "type=vlan" in vlan and "id=20" in vlan and "parent=ens18" in vlan
-    assert "address1=10.20.0.5/24,10.20.0.1" in vlan and "dns=10.20.0.53;" in vlan and "dns=2001:db8::53;" in vlan
+    assert "address1=10.50.0.5/24,10.50.0.1" in vlan and "dns=10.50.0.53;" in vlan and "dns=2001:db8::53;" in vlan
     eth = agent.render_nm_keyfiles(NET_DHCP, "ens18")["syschecker-ens18.nmconnection"]
     assert "method=auto" in eth and "[ipv6]\nmethod=disabled" in eth
 
@@ -559,8 +559,8 @@ def test_netplan_keeps_nic_name_after_reboot(tmp_path):
     old.write_text(CLOUD_INIT_NETPLAN)
     keep = agent.netplan_keep("eth0", [str(old)])
     assert list(keep["ethernets"]) == ["eth1"]
-    net = {"ipv4": {"mode": "static", "address": "10.20.1.130/24", "gateway": "10.20.1.1"}, "ipv6": {"mode": "off"},
-           "dns": ["10.20.1.53"], "search": []}
+    net = {"ipv4": {"mode": "static", "address": "10.50.1.130/24", "gateway": "10.50.1.1"}, "ipv6": {"mode": "off"},
+           "dns": ["10.50.1.53"], "search": []}
     text = agent.render_netplan(net, "eth0", "networkd", "bc:24:11:aa:bb:cc", keep)
     import yaml
     eth = yaml.safe_load(text)["network"]["ethernets"]
@@ -576,7 +576,7 @@ def test_netplan_keeps_nic_name_after_reboot(tmp_path):
     assert r.returncode == 0, text + r.stderr
     units = "".join(u.read_text() for u in (root / "run/systemd/network").glob("*"))
     assert "MACAddress=bc:24:11:aa:bb:cc" in units and "Name=eth0" in units      # .link: Umbenennung bleibt
-    assert "Address=10.20.1.130/24" in units and "Address=10.30.0.5/24" in units
+    assert "Address=10.50.1.130/24" in units and "Address=10.30.0.5/24" in units
 
 
 def test_heartbeat_while_long_job_runs(monkeypatch):

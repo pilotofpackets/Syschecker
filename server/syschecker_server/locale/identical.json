@@ -1,4 +1,6 @@
 [
+ "/addresses?network={network}",
+ "https://ipam.firma.lan",
  "git checkout {0}",
  "^ganze Sicherung übertragen \\(([\\d.,]+) ?([KMGT]?)i?B?\\)",
  "([\\d.]+) ({0}) von ([\\d.]+) ({1})",

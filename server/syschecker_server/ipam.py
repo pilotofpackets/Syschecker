@@ -1,4 +1,4 @@
-"""IPAM-Anbindung: Netze und vergebene Adressen aus NetBox oder der eigenen Intranet-API.
+"""IPAM-Anbindung: Netze und vergebene Adressen aus NetBox oder einer eigenen API.
 
 Wozu:
 - **Netzwerk-Seite:** Zu jeder Adresse, die die Agents melden, steht der Name aus dem IPAM (Rückwärtsauflösung). Adressen
@@ -15,12 +15,11 @@ Anbindungen:
 - **NetBox** (``/api/ipam/prefixes/``, ``/api/ipam/ip-addresses/``, ``…/available-ips/``) mit API-Token – klassisch
   (``Authorization: Token …``) oder ab NetBox 4.5 ``nbt_…`` (``Authorization: Bearer …``). Gateway: Custom Field
   ``gateway`` am Prefix oder eine Adresse mit der Rolle VIP/Anycast/HSRP/VRRP/CARP/GLBP bzw. dem Tag ``gateway``.
-- **Intranet-API** (``/api/v1/ip-networks``, ``/api/v1/ip-entries``) mit dem API-Schlüssel eines Dienstkontos
-  (``X-API-Key: tik_…``). Gateway und VLAN kommen aus dem Netz.
+- **Eigene API** (jede JSON-Schnittstelle mit einer Liste der Netze und einer Liste der Adressen): Pfade, Anmelde-Header
+  und Feldnamen sind einstellbar (``api_*`` und ``fields``), die Vorgaben beschreibt docs/ipam.md.
 
 IPv4 und IPv6: Netze beider Familien werden abgeglichen; im Bauplan gibt es die Auswahl für die statische IPv4- und
-die statische IPv6-Adresse getrennt (``network.ipam`` bzw. ``network.ipam6``). Die Intranet-API liefert IPv6-Netze,
-sobald sie ``subnet_ip`` als IPv6-Adresse und ``subnet_mask`` als Präfixlänge (z. B. 64) meldet.
+die statische IPv6-Adresse getrennt (``network.ipam`` bzw. ``network.ipam6``).
 
 Netze und Adressen werden regelmäßig (Standard alle 15 Minuten) und auf Knopfdruck abgeglichen und als Stand
 gespeichert – die Seiten laden so ohne Wartezeit. Freie Adressen und die Prüfung vor dem Erstellen fragen das IPAM
@@ -41,9 +40,30 @@ from . import tasks
 from .db import Database
 
 log = logging.getLogger("syschecker.ipam")
-PROVIDERS = {"netbox": "NetBox", "intranet": "Intranet-API"}
+PROVIDERS = {"netbox": "NetBox", "custom": "Eigene API"}
+# Eigene API: Feldnamen in den Antworten. Punkte steigen in Objekte ab („vlan.id“), mit Komma getrennt zählt das erste
+# gefüllte Feld (beim Standort alle, mit „ · “ verbunden).
+FIELDS = {"net_id": "id", "net_prefix": "prefix", "net_mask": "", "net_name": "name", "net_vlan": "vlan",
+          "net_vlan_name": "vlan_name", "net_gateway": "gateway", "net_site": "site", "net_reserved": "reserved",
+          "addr_ip": "ip", "addr_network": "network_id", "addr_name": "name", "addr_description": "description",
+          "addr_mac": "mac"}
+FIELD_LABELS = {"net_id": "Kennung", "net_prefix": "Netz (CIDR oder Netzadresse)", "net_mask": "Maske, falls getrennt",
+                "net_name": "Name", "net_vlan": "VLAN-Nummer", "net_vlan_name": "VLAN-Name", "net_gateway": "Gateway",
+                "net_site": "Standort", "net_reserved": "Reserviert (ja/nein)",
+                "addr_ip": "IP-Adresse", "addr_network": "Kennung des Netzes", "addr_name": "Name des Geräts",
+                "addr_description": "Beschreibung", "addr_mac": "MAC-Adresse"}
+REQUIRED = ("net_id", "net_prefix", "addr_ip", "addr_name")
 DEFAULTS = {"enabled": False, "provider": "netbox", "url": "", "token": "", "fingerprint": "", "register": True,
-            "interval_minutes": 15}
+            "interval_minutes": 15, "api_header": "Authorization: Bearer {key}", "api_networks": "/networks",
+            "api_addresses": "/addresses", "api_net_addresses": "", "fields": FIELDS}
+# Bis 0.17.2 kannte syschecker nur ein festes Format („intranet“). Solche Einstellungen laufen als „Eigene API“ weiter.
+_OLD_FORMAT = {
+    "provider": "custom", "api_header": "X-API-Key: {key}", "api_networks": "/api/v1/ip-networks",
+    "api_addresses": "/api/v1/ip-entries", "api_net_addresses": "/api/v1/ip-entries?filter[network]={network}",
+    "fields": {**FIELDS, "net_id": "id, ip_networks_id", "net_prefix": "subnet_ip", "net_mask": "subnet_mask",
+               "net_name": "network_name", "net_vlan": "vlan_number", "net_gateway": "gateway_address",
+               "net_site": "building_name, area_name", "addr_ip": "ip_address", "addr_network": "fk_ip_networks_id",
+               "addr_name": "device_name", "addr_mac": "mac_address"}}
 SECRETS = ("token",)
 MAX_ADDRESSES = 50000
 PAGE = 1000
@@ -71,6 +91,9 @@ def config(db: Database) -> dict:
     except ValueError:
         stored = {}
     cfg.update({k: v for k, v in stored.items() if k in DEFAULTS})
+    if cfg["provider"] == "intranet":
+        cfg.update(_OLD_FORMAT, url=cfg["url"].removesuffix("/api/v1"))
+    cfg["fields"] = {**FIELDS, **(cfg["fields"] or {})}
     return cfg
 
 
@@ -89,12 +112,39 @@ def _bool(value) -> bool:
     return bool(value) and str(value).lower() not in ("0", "false", "no", "off")
 
 
+def _save_custom(cfg: dict, data: dict) -> None:
+    """Eigene API: Pfade, Header und Feldnamen übernehmen – leer = Vorgabe."""
+    if "api_header" in data:
+        head = str(data["api_header"] or "").strip() or DEFAULTS["api_header"]
+        if not re.match(r"^[A-Za-z0-9-]{1,60}: ?[^\r\n]{0,200}$", head) or "{key}" not in head:
+            raise ValueError("IPAM: Header als „Name: Wert“ mit {key} angeben, z. B. X-API-Key: {key}")
+        cfg["api_header"] = head
+    for key in ("api_networks", "api_addresses", "api_net_addresses"):
+        if key in data:
+            path = str(data[key] or "").strip() or DEFAULTS[key]
+            if path and not re.match(r"^/[^\s#]{0,300}$", path):
+                raise ValueError("IPAM: Pfade beginnen mit / und enthalten keine Leerzeichen")
+            if key == "api_net_addresses" and path and "{network}" not in path:
+                raise ValueError("IPAM: Der Pfad für die Adressen eines Netzes braucht den Platzhalter {network}")
+            cfg[key] = path
+    if data.get("fields") is not None:
+        if not isinstance(data["fields"], dict) or set(data["fields"]) - set(FIELDS):
+            raise ValueError("IPAM: unbekanntes Feld in fields")
+        fields = dict(cfg["fields"])
+        for key, value in data["fields"].items():
+            value = str(value or "").strip()
+            if value and not re.match(r"^[\w.-]+( *, *[\w.-]+){0,4}$", value):
+                raise ValueError(f"IPAM: Feldname {value[:60]} ungültig (Buchstaben, Ziffern, _ - und Punkt)")
+            fields[key] = value or (FIELDS[key] if key in REQUIRED else "")
+        cfg["fields"] = fields
+
+
 def save_config(db: Database, data: dict, user: str) -> dict:
     """Teiländerung wie config(); ``token`` leer = unverändert, ``token_clear`` löscht."""
     cfg = config(db)
     if "provider" in data:
         if data["provider"] not in PROVIDERS:
-            raise ValueError("IPAM: Anbindung netbox oder intranet wählen")
+            raise ValueError("IPAM: Anbindung netbox oder custom wählen")
         cfg["provider"] = data["provider"]
     for key in ("enabled", "register"):
         if key in data:
@@ -113,6 +163,7 @@ def save_config(db: Database, data: dict, user: str) -> dict:
         if fp and not re.match(r"^[0-9A-F]{64}$", fp):
             raise ValueError("IPAM: Fingerprint = SHA-256 des Zertifikats (64 Hex-Zeichen)")
         cfg["fingerprint"] = fp
+    _save_custom(cfg, data)
     if "interval_minutes" in data:
         try:
             cfg["interval_minutes"] = max(5, min(int(data["interval_minutes"]), 1440))
@@ -258,54 +309,83 @@ class NetBox:
         _request(self.cfg, self.base + "/ipam/ip-addresses/", "POST", body, self.headers)
 
 
-class Intranet:
-    def __init__(self, cfg: dict):
-        self.cfg = cfg
-        base = cfg["url"].rstrip("/")
-        self.base = base if base.endswith("/api/v1") else base + "/api/v1"
-        self.headers = {"X-API-Key": cfg["token"]}
+def _pick(item: dict, spec: str):
+    """Erstes gefülltes Feld aus „a, b.c“."""
+    for name in spec.split(","):
+        value = item
+        for part in name.strip().split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if name.strip() and value not in (None, "") and not isinstance(value, (dict, list)):
+            return value
+    return None
 
-    def _get(self, path: str):
+
+class CustomApi:
+    """Beliebige JSON-API: eine Liste der Netze, eine der Adressen, Eintragen per POST auf den Pfad der Adressen."""
+
+    def __init__(self, cfg: dict):
+        self.cfg, self.f = cfg, cfg["fields"]
+        self.base = cfg["url"].rstrip("/")
+        name, _, value = cfg["api_header"].partition(":")
+        self.headers = {name.strip(): value.strip().replace("{key}", cfg["token"])}
+
+    def _list(self, path: str) -> list[dict]:
         res = _request(self.cfg, self.base + path, headers=self.headers)
-        data = res.get("data") if isinstance(res, dict) else None
-        if data is None:
-            raise IpamError("Intranet-API: unerwartete Antwort (data fehlt) – Adresse prüfen")
-        return data
+        if isinstance(res, dict):                         # Liste direkt oder in einem der üblichen Umschläge
+            res = next((res[k] for k in ("data", "results", "items") if isinstance(res.get(k), list)), None)
+        if not isinstance(res, list):
+            raise IpamError("Eigene API: keine Liste in der Antwort – Adresse und Pfade prüfen")
+        return [x for x in res if isinstance(x, dict)]
 
     def test(self) -> str:
-        res = _request(self.cfg, self.base + "/health", headers=self.headers)
-        self._get("/ip-networks?limit=1")             # prüft auch Schlüssel und Recht
-        return "Intranet-API " + str((res or {}).get("status") or "ok")
+        self._networks()                                  # prüft auch Schlüssel und Feldnamen
+        return "Eigene API"
 
-    @staticmethod
-    def _network(n: dict) -> dict | None:
-        net = _net(f"{n.get('subnet_ip')}/{n.get('subnet_mask')}")
-        if not net:
+    def _network(self, n: dict) -> dict | None:
+        prefix, mask, nid = _pick(n, self.f["net_prefix"]), _pick(n, self.f["net_mask"]), _pick(n, self.f["net_id"])
+        net = _net(f"{prefix}/{mask}" if mask and "/" not in str(prefix) else prefix)
+        if not net or nid is None:
             return None
-        return {"id": str(n.get("id") or n.get("ip_networks_id")), "prefix": str(net), "family": net.version,
-                "name": n.get("network_name") or str(net), "vlan": n.get("vlan_number"),
-                "vlan_name": n.get("vlan_name") or "", "gateway": _no_gw(n.get("gateway_address")),
-                "site": " · ".join(x for x in (n.get("building_name"), n.get("area_name")) if x),
-                "reserved": bool(n.get("reserved")), "addresses": []}
+        site = [_pick(n, name) for name in self.f["net_site"].split(",")]
+        reserved = str(_pick(n, self.f["net_reserved"]) or "").strip().lower()
+        return {"id": str(nid), "prefix": str(net), "family": net.version,
+                "name": str(_pick(n, self.f["net_name"]) or net), "vlan": _pick(n, self.f["net_vlan"]),
+                "vlan_name": str(_pick(n, self.f["net_vlan_name"]) or ""),
+                "gateway": _no_gw(_pick(n, self.f["net_gateway"])), "site": " · ".join(str(x) for x in site if x),
+                "reserved": reserved in ("true", "1", "yes", "reserved"), "addresses": []}
 
-    @staticmethod
-    def _entry(e: dict) -> dict:
-        ip = _addr(e.get("ip_address") or "")             # IPv6 in einheitlicher Schreibweise (2001:db8::5)
-        return {"ip": str(ip) if ip else str(e.get("ip_address") or ""), "name": e.get("device_name") or "",
-                "description": e.get("description") or "", "mac": e.get("mac_address") or ""}
-
-    def snapshot(self) -> list[dict]:
-        nets = [n for n in (self._network(x) for x in self._get("/ip-networks")) if n]
-        by_id = {n["id"]: n for n in nets}
-        for e in self._get("/ip-entries")[:MAX_ADDRESSES]:
-            net = by_id.get(str(e.get("fk_ip_networks_id")))
-            if net and e.get("ip_address"):
-                net["addresses"].append(self._entry(e))
+    def _networks(self) -> list[dict]:
+        items = self._list(self.cfg["api_networks"])
+        nets = [n for n in (self._network(x) for x in items) if n]
+        if items and not nets:
+            raise IpamError(f"Eigene API: kein Netz erkannt – Feldnamen prüfen. Geliefert werden: {', '.join(items[0])[:200]}")
         return nets
 
+    def _entry(self, e: dict) -> dict:
+        raw = str(_pick(e, self.f["addr_ip"]) or "")
+        ip = _addr(raw)                                   # IPv6 in einheitlicher Schreibweise (2001:db8::5)
+        return {"ip": str(ip) if ip else raw, **{k: str(_pick(e, self.f["addr_" + k]) or "")
+                                                 for k in ("name", "description", "mac")}}
+
+    def snapshot(self) -> list[dict]:
+        nets = self._networks()
+        by_id = {n["id"]: n for n in nets}
+        for e in self._list(self.cfg["api_addresses"])[:MAX_ADDRESSES]:
+            entry, ref = self._entry(e), _pick(e, self.f["addr_network"])
+            ip = _addr(entry["ip"])
+            net = by_id.get(str(ref)) if ref is not None else _most_specific(nets, ip) if ip else None
+            if net and ip:
+                net["addresses"].append(entry)
+        return nets
+
+    def _entries(self, net: dict | None) -> list[dict]:
+        """Einträge frisch – nur die des Netzes, wenn die API dafür einen Pfad hat."""
+        path = self.cfg["api_net_addresses"] if net else ""
+        return [self._entry(e) for e in self._list(
+            path.replace("{network}", urllib.parse.quote(net["id"], safe="")) if path else self.cfg["api_addresses"])]
+
     def free(self, net: dict, count: int, exclude: set[str]) -> list[str]:
-        used = {self._entry(e)["ip"] for e in
-                self._get(f"/ip-entries?filter[network]={urllib.parse.quote(net['id'])}")}
+        used = {e["ip"] for e in self._entries(net)}
         out = []
         for n, ip in enumerate(_net(net["prefix"]).hosts()):  # IPv6: von vorn (::1, ::2 …), ohne Subnet-Router
             s = str(ip)
@@ -318,25 +398,27 @@ class Intranet:
         return out
 
     def find(self, ip: str, net: dict | None = None) -> list[dict]:
-        # Mit bekanntem Netz alle Einträge des Netzes vergleichen – findet IPv6 auch in anderer Schreibweise
-        # (2001:DB8:0::5 statt 2001:db8::5), die eine Textsuche verfehlen würde
+        # Einträge selbst vergleichen – findet IPv6 auch in anderer Schreibweise (2001:DB8:0::5 statt 2001:db8::5)
         want = _addr(ip)
-        path = (f"/ip-entries?filter[network]={urllib.parse.quote(net['id'])}" if net
-                else f"/ip-entries?q={urllib.parse.quote(ip)}")
-        return [x for x in (self._entry(e) for e in self._get(path)) if want and _addr(x["ip"]) == want]
+        return [x for x in self._entries(net) if want and _addr(x["ip"]) == want]
 
     def create(self, net: dict, ip: str, name: str, description: str, mac: str) -> None:
-        body = {"ip_address": ip, "fk_ip_networks_id": int(net["id"]), "device_name": name,
-                "description": description[:150]}
-        if mac:
-            body["mac_address"] = mac
-        _request(self.cfg, self.base + "/ip-entries", "POST", body, self.headers)
+        body: dict = {}
+        for key, value in (("ip", ip), ("network", int(net["id"]) if net["id"].isdigit() else net["id"]), ("name", name),
+                           ("description", description[:150]), ("mac", mac)):
+            *parents, last = self.f["addr_" + key].split(",")[0].strip().split(".")
+            if last and value not in ("", None):
+                target = body
+                for part in parents:
+                    target = target.setdefault(part, {})
+                target[last] = value
+        _request(self.cfg, self.base + self.cfg["api_addresses"].partition("?")[0], "POST", body, self.headers)
 
 
 def provider(cfg: dict):
     if not configured(cfg):
         raise IpamError("IPAM ist nicht eingerichtet (Verwaltung → IPAM)")
-    return NetBox(cfg) if cfg["provider"] == "netbox" else Intranet(cfg)
+    return NetBox(cfg) if cfg["provider"] == "netbox" else CustomApi(cfg)
 
 
 def _most_specific(nets: list[dict], ip) -> dict | None:

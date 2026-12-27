@@ -19,12 +19,12 @@ def test_snippet_waits_and_survives_reboot():
 
 
 def test_gateway_warning(monkeypatch):
-    plan = {"network": {"vlan": 38, "ipv4": {"mode": "static", "address": "10.20.38.1/24", "gateway": "10.20.38.254"}}}
+    plan = {"network": {"vlan": 38, "ipv4": {"mode": "static", "address": "10.50.38.1/24", "gateway": "10.50.38.254"}}}
     monkeypatch.setattr(proxmox, "gateway_answers", REAL_GATEWAY_ANSWERS)
     monkeypatch.setattr(pinger, "detect_method", lambda: "ping")
     monkeypatch.setattr(pinger, "ping", lambda addr, method, timeout=1.0: None)
     w = proxmox.gateway_warning(plan)
-    assert "10.20.38.254" in w and "VLAN 38" in w
+    assert "10.50.38.254" in w and "VLAN 38" in w
     monkeypatch.setattr(pinger, "ping", lambda addr, method, timeout=1.0: 0.4)
     assert proxmox.gateway_warning(plan) == ""
     assert proxmox.gateway_warning({"network": {"ipv4": {"mode": "dhcp"}}}) == ""
@@ -35,10 +35,10 @@ def test_firstboot_report_wait_and_old_snippet(app, client):
     db.execute("INSERT INTO host_plans(hostname, method, plan_json, status, created_by, created_at, updated_at, log, "
                "enroll_token) VALUES('lxapp01', 'proxmox', '{\"hostname\": \"lxapp01\"}', 'installiert', 'admin', 1, 1, "
                "'', 'pl_test123')")
-    body = "syschecker-firstboot v2\nsyschecker-wait 47\neth0 UP 10.20.38.1/24\ndefault via 10.20.38.254 dev eth0\n"
+    body = "syschecker-firstboot v2\nsyschecker-wait 47\neth0 UP 10.50.38.1/24\ndefault via 10.50.38.254 dev eth0\n"
     assert client.post("/provision/firstboot?token=pl_test123&step=start", content=body).status_code == 200
     log = db.one("SELECT log FROM host_plans WHERE hostname = 'lxapp01'")["log"]
     assert "hat 47 min auf das Netz gewartet" in log and "veraltet" not in log
-    client.post("/provision/firstboot?token=pl_test123&step=start", content="eth0 UP 10.20.38.1/24\n")
+    client.post("/provision/firstboot?token=pl_test123&step=start", content="eth0 UP 10.50.38.1/24\n")
     assert "Firstboot-Snippet auf dem Proxmox-Node ist veraltet" in \
         db.one("SELECT log FROM host_plans WHERE hostname = 'lxapp01'")["log"]

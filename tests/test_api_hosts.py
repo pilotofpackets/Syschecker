@@ -164,7 +164,7 @@ def test_nics_on_vm_and_without_vm(app, client, api, pve):
     hid = host_with_mac(app, client, "fremd01", "bc:24:11:aa:00:64")
     vms.sync_all(db, details=True)
     r = api.post(f"/api/v1/hosts/{hid}/nics", json={"bridge": "vmbr1", "vlan": 20,
-                                                   "ipv4": {"mode": "static", "address": "10.20.0.9/24"}})
+                                                   "ipv4": {"mode": "static", "address": "10.50.0.9/24"}})
     assert r.status_code == 200, r.text
     mac = r.json()["mac"]
     j = db.get_job(r.json()["job_id"])

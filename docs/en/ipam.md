@@ -1,4 +1,4 @@
-# Connecting an IPAM: NetBox or your own intranet API
+# Connecting an IPAM: NetBox or your own API
 
 syschecker reads networks and assigned addresses from an IPAM and uses them in three places:
 
@@ -18,9 +18,9 @@ syschecker reads networks and assigned addresses from an IPAM and uses them in t
 
 ## Setting up
 
-*Administration → Integrations → IPAM (NetBox, intranet API)* (`/settings/ipam`, admins only):
+*Administration → Integrations → IPAM (NetBox, custom API)* (`/settings/ipam`, admins only):
 
-1. Turn on **Query IPAM** and choose the **system** (NetBox or intranet API).
+1. Turn on **Query IPAM** and choose the **system** (NetBox or custom API).
 2. Enter the **address** without `/api` – syschecker adds the path (e.g. `https://netbox.firma.lan`).
 3. Enter the **token** or **API key** (see below). It stays in the server's database and is never shown again (the API
    only reports `token_set`); an empty field leaves it unchanged, “delete the saved one” removes it. Ideally use a token just
@@ -46,19 +46,45 @@ syschecker reads networks and assigned addresses from an IPAM and uses them in t
 - **Registering:** `POST /api/ipam/ip-addresses/` with address/prefix length, status *Active*, DNS name = hostname,
   description (build plan, MAC) and the prefix's VRF.
 
-### Intranet API (TEMP intranet)
+### Custom API
 
-- Create a **service account** (*Settings → Users*, account type *service account*) and give it an **API key**
-  (`tik_…`, shown only once). The account's role needs the permission **`network.view`** (view Network Management);
-  to register addresses also **`network.edit`**. syschecker sends it as `X-API-Key`.
-- syschecker reads `GET /api/v1/ip-networks` (one network per VLAN: subnet, mask, gateway, VLAN, building and area as
-  site, *reserved*) and `GET /api/v1/ip-entries` (address, device name, description, MAC). A gateway of `0.0.0.0` or
-  `::` counts as “no gateway”. For IPv6 networks see [IPv6](#ipv6).
-- **Free addresses** are computed by syschecker: all hosts of the network minus the entries from
-  `GET /api/v1/ip-entries?filter[network]=…`, the gateway and the addresses already used in syschecker.
-- **Registering:** `POST /api/v1/ip-entries` with `ip_address`, `fk_ip_networks_id`, `device_name` = hostname,
-  `description` (build plan, at most 150 characters) and `mac_address`. The API itself checks that the address fits the
+For anything that is not NetBox: your own tool, another IPAM or a small script that returns JSON. syschecker needs a
+**list of networks** and a **list of addresses**. Paths, sign-in and field names are configurable, so the API does not
+have to be changed.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Sign-in header | `Authorization: Bearer {key}` | `{key}` = token, e.g. also `X-API-Key: {key}` |
+| Path of the networks | `/networks` | `GET`, appended to the address |
+| Path of the addresses | `/addresses` | `GET` for all addresses, `POST` to register one |
+| Addresses of one network | empty | optional, e.g. `/addresses?network={network}` – avoids loading all addresses |
+
+The response is a list, or an object with the list in `data`, `results` or `items`. With the defaults it looks like this:
+
+```json
+{"data": [{"id": 1, "prefix": "10.0.10.0/24", "name": "Servers", "vlan": 10, "vlan_name": "srv",
+           "gateway": "10.0.10.1", "site": "Site A", "reserved": false}]}
+```
+
+```json
+{"data": [{"ip": "10.0.10.20", "network_id": 1, "name": "nas-01", "description": "Backup",
+           "mac": "aa:bb:cc:dd:ee:01"}]}
+```
+
+**Mapping fields:** if the fields are named differently, enter their names. Dots lead into objects (`vlan.id`), several
+names are separated by commas: the first non-empty field counts, for the site all are joined (`building, room`).
+Required are the network's ID and prefix and the address's IP and device name; everything else may be missing.
+
+- **Network:** as CIDR (`10.0.10.0/24`) or a network address with a separate mask field (`24` or `255.255.255.0`).
+- **Network ID** on the address: if it is missing, syschecker assigns the address to the matching network by its value.
+- **Gateway:** `0.0.0.0` or `::` counts as “no gateway”.
+- **Free addresses** are computed by syschecker: all hosts of the network minus the recorded ones, the gateway and the
+  addresses already used in syschecker.
+- **Registering:** `POST` to the path of the addresses with the same field names: IP address, network ID, name =
+  hostname, description (build plan, at most 150 characters) and MAC. The API should check that the address fits the
   network and is not taken twice.
+
+“Save & test” tells you if no network was recognised and names the fields the API returns.
 
 ## Sync
 
@@ -104,7 +130,7 @@ IPv6 networks from the IPAM behave like IPv4 networks, with these differences:
   address with prefix (e.g. `2001:db8:10::2/64`). The build plan stores the network as `network.ipam6` (`network_id`,
   `label`, `register`) – separate from `network.ipam` for IPv4. “Register in IPAM” and the pre-check cover both
   addresses; both are checked first and then registered, so no half-done state is left behind.
-- **Free addresses:** NetBox provides them itself (`available-ips`). With the intranet API syschecker counts up from
+- **Free addresses:** NetBox provides them itself (`available-ips`). With a custom API syschecker counts up from
   the start (`…::1`, `…::2` …) and skips taken addresses, the gateway and addresses used in syschecker.
 - **Notation does not matter:** `2001:DB8:0::5` and `2001:db8::5` are the same address – syschecker always compares
   the short form.
@@ -113,18 +139,9 @@ IPv6 networks from the IPAM behave like IPv4 networks, with these differences:
   ignored. Utilisation in per cent is left out for large networks such as `/64`; the number of addresses is shown.
 - **Series** only assign IPv4 ranges.
 
-**Intranet API and IPv6:** syschecker reads IPv6 networks from the same `GET /api/v1/ip-networks` as soon as the API
-returns them – no change to syschecker needed. Expected per network:
-
-| Field | IPv4 (today) | IPv6 |
-|---|---|---|
-| `subnet_ip` | `10.0.10.0` | `2001:db8:10::` |
-| `subnet_mask` | `24` or `255.255.255.0` | prefix length, e.g. `64` |
-| `gateway_address` | `10.0.10.1` or `0.0.0.0` (none) | `2001:db8:10::1`, `fe80::1` or `::` (none) |
-| `ip_address` in `ip-entries` | `10.0.10.20` | `2001:db8:10::20` (any notation) |
-
-`POST /api/v1/ip-entries` sends the IPv6 address in short form (`2001:db8:10::30`); as for IPv4, the API should check
-that it fits the network.
+**Custom API and IPv6:** IPv6 networks come from the same list as IPv4, e.g. `"prefix": "2001:db8:10::/64"`. If the mask
+has its own field, it is the prefix length for IPv6 (`64`). Addresses may use any notation; when registering, syschecker
+sends the short form (`2001:db8:10::30`).
 
 ## Before a Proxmox VM is created
 
@@ -189,9 +206,10 @@ to the IPAM** (port of the address, usually 443). Agents need nothing – see [n
 
 | Message | Cause |
 |---|---|
-| `401`/`403` when testing | token wrong, expired or without read access (NetBox) or role without `network.view` (intranet) |
-| `403` when registering | token without `ipam.add_ipaddress` (NetBox) or without `network.edit` (intranet) |
-| “Intranet API: unexpected response (data missing)” | the address does not point to the API (e.g. to the web interface) |
+| `401`/`403` when testing | token wrong, expired or without read access (NetBox) or wrong key or sign-in header (custom API) |
+| `403` when registering | token without `ipam.add_ipaddress` (NetBox) or key without write access (custom API) |
+| “Custom API: no list in the response” | address or path does not point to the list (e.g. to the web interface) |
+| “Custom API: no network recognised” | field names do not match – the message names the fields returned |
 | certificate error | self-signed certificate: enter the fingerprint or make the CA known to the server ([tls.md](../tls.md) *(German)*) |
 | “Network not in the IPAM data – sync first” | network newly created: “Sync now” |
 | “No address is free in this network any more.” | all addresses are taken in the IPAM or in syschecker |

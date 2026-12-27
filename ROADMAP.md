@@ -14,7 +14,7 @@ Was als Nächstes kommt – damit nichts verloren geht. Erledigtes steht in [CHA
 ## Erledigt (0.14.0, siehe CHANGELOG)
 Verläufe · Bereitschaft · Einrichtung Schritt für Schritt und englische Doku · SBOM, signierte Releases und
 Unterlagen für einen Sicherheitstest · VM-Sicherung an jedes Ziel und einzelne VMs · alle Aktivitäten unter Jobs ·
-PostgreSQL und Standby-Server · neues Design mit Hilfe auf jeder Seite · IPAM (NetBox, Intranet-API; IPv4 und
+PostgreSQL und Standby-Server · neues Design mit Hilfe auf jeder Seite · IPAM (NetBox, eigene API; IPv4 und
 IPv6) · Suche in Paketquellen.
 
 ## App

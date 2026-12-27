@@ -436,10 +436,10 @@ PAGES: dict[str, Page] = {
         T("Quellen für „Gefundene Geräte“. syschecker liest nur – an AD und DHCP wird nichts geändert.",
           "Sources for “Discovered devices”. syschecker only reads – nothing is changed in AD or DHCP."),
         role="admin"),
-    "/settings/ipam": P("admin", T("IPAM (NetBox, Intranet-API)", "IPAM (NetBox, intranet API)"),
-        T("Netze und vergebene Adressen aus NetBox oder der eigenen Intranet-API. Die Netzwerk-Seite zeigt dann zu jeder "
+    "/settings/ipam": P("admin", T("IPAM (NetBox, eigene API)", "IPAM (NetBox, custom API)"),
+        T("Netze und vergebene Adressen aus NetBox oder einer eigenen API. Die Netzwerk-Seite zeigt dann zu jeder "
           "Adresse den Namen aus dem IPAM, im Bauplan wählst du das Netz statt die IP einzutippen.",
-          "Networks and assigned addresses from NetBox or your own intranet API. The network page then shows the name from "
+          "Networks and assigned addresses from NetBox or your own API. The network page then shows the name from "
           "the IPAM for every address, and in the build plan you pick the network instead of typing the IP."),
         steps=(T("System wählen, Adresse und Token eintragen, „Speichern & testen“.",
                  "Choose the system, enter address and token, “Save & test”."),
