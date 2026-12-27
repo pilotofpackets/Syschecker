@@ -137,17 +137,26 @@ def _memory(cfg: dict, vm: dict) -> int:
 
 
 def _memory_short(client, node: str, need: int) -> str:
-    """Fehlertext, wenn der Node für die Test-VM zu wenig freien Arbeitsspeicher hat – sonst ''. Ohne diese Prüfung
-    könnte der Kernel des Nodes eine laufende VM beenden, um Platz zu schaffen (OOM-Killer)."""
+    """Fehlertext, wenn der Node für die Test-VM zu wenig Arbeitsspeicher hat – sonst ''. Ohne diese Prüfung könnte der
+    Kernel des Nodes eine laufende VM beenden, um Platz zu schaffen (OOM-Killer). Es zählt, was gerade frei ist, und
+    was die laufenden VMs zusammen nutzen dürfen: Bei einem überbuchten Node kann der freie Teil jederzeit weg sein."""
     try:
         mem = (client.request("GET", f"/nodes/{quote(node)}/status") or {}).get("memory") or {}
     except proxmox.ProxmoxError as e:
         return f"nicht gestartet: freier Arbeitsspeicher von {node} ist nicht lesbar ({e})"
+    try:
+        assigned = sum(int(r.get("maxmem") or 0) for r in client.request("GET", "/cluster/resources?type=vm") or []
+                       if r.get("node") == node and r.get("status") == "running")
+    except proxmox.ProxmoxError as e:
+        return f"nicht gestartet: Arbeitsspeicher der laufenden VMs auf {node} ist nicht lesbar ({e})"
     if not mem.get("total") or not need:
         return ""
     total = int(mem["total"])
     free = int(mem["available"]) if mem.get("available") else total - int(mem.get("used") or 0)
     reserve = max(RAM_RESERVE, total // 20)
+    if assigned + need > total:
+        return (f"nicht gestartet: {node} hat {_gb(total)} Arbeitsspeicher, die laufenden VMs dürfen zusammen schon "
+                f"{_gb(assigned)} nutzen, die Test-VM bräuchte noch {_gb(need)} – sonst könnten laufende VMs beendet werden")
     if free >= need + reserve:
         return ""
     return (f"nicht gestartet: Die Test-VM braucht {_gb(need)} Arbeitsspeicher, auf {node} sind {_gb(max(0, free))} frei "

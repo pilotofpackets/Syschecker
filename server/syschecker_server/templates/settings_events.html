@@ -4,7 +4,9 @@
 {% block content %}
 {{ m.page_head('Ereignisse je Dienst', 'Welche Ereignisse über welchen Dienst gemeldet werden.', back=('/settings/notifications', 'alle Dienste')) }}
 <p class="muted">Welche Ereignisse über welchen Dienst gemeldet werden – alles auf einen Blick. Dienste, die nicht eingerichtet sind, sind ausgegraut. Teams bekommen Meldungen über denselben Weg (Team-E-Mail wie E-Mail, Team-Webhooks wie der jeweilige Dienst). Syslog/SIEM erhält immer alle Ereignisse.</p>
-<form method="post" action="/settings/notification-events">
+<nav class="seg" aria-label="Für welche Maschinen"><a href="/settings/notification-events" class="{{ 'on' if not who }}">Server und Allgemeines</a><a href="/settings/notification-events?who=clients" class="{{ 'on' if who }}">Clients</a></nav>
+{% if who %}<p class="muted">Gilt für Meldungen von Clients. Dass ein Client aus ist, wird nie gemeldet.</p>{% endif %}
+<form method="post" action="/settings/notification-events"><input type="hidden" name="who" value="{{ who }}">
 <div class="panel">
   <table>
     <tr><th>Ereignis</th>{% for ch, label in CHANNELS.items() %}<th style="width:90px;{{ 'opacity:.45' if status[ch] == 'nicht eingerichtet' }}">{{ label }}<div><button type="button" class="small secondary" onclick="document.querySelectorAll('.ev-{{ ch }}').forEach(function(c){c.checked=!c.checked})">umkehren</button></div></th>{% endfor %}</tr>

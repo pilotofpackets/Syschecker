@@ -609,10 +609,10 @@ SERVERS = "host_id NOT IN (SELECT id FROM hosts WHERE role = 'client')"     # Da
 
 
 @router.get("/")
-def home(request: Request):
+def home(request: Request, user: str = Depends(require_web_user)):
     """Startseite: die Serverliste unter ihrer eigenen Adresse."""
     query = request.url.query
-    return RedirectResponse("/servers" + (f"?{query}" if query else ""), status_code=302)
+    return RedirectResponse("/servers" + (f"?{query}" if query else ""), status_code=303)
 
 
 @router.get("/servers", response_class=HTMLResponse)
@@ -2659,10 +2659,12 @@ def notify_channel_page(request: Request, channel: str, user: str = Depends(web_
     return render(request, "settings_channel.html", ch=channel, cfg=cfg, conf=cfg.get(channel) or {},
                   label=notify.CHANNELS[channel], info=CHANNEL_INFO[channel], status=_channel_status(cfg, channel),
                   fields=notify.CHANNEL_FIELDS.get(channel, []), events=notify.EVENTS,
-                  chosen=notify.channel_events(cfg, channel))
+                  chosen=notify.channel_events(cfg, channel), chosen_clients=notify.client_events(cfg, channel),
+                  CLIENT_EVENTS=notify.CLIENT_EVENTS, CLIENT_ONLY=notify.CLIENT_ONLY, SEVERITY=notify.SEVERITY)
 
 
-def save_channel(db: Database, user: str, channel: str, form, enabled: bool, events: dict | None, base: str) -> None:
+def save_channel(db: Database, user: str, channel: str, form, enabled: bool, events: dict | None, base: str,
+                 client_events: dict | None = None) -> None:
     """Felder eines Dienstes aus dem Formular speichern (ValueError bei ungültigen Angaben). ``events`` None = Auswahl
     der Ereignisse bleibt, wie sie ist."""
     cfg = notify.load_config(db)
@@ -2682,6 +2684,8 @@ def save_channel(db: Database, user: str, channel: str, form, enabled: bool, eve
         for key, *_ in notify.CHANNEL_FIELDS[channel]:
             data[channel][key] = str(form.get(key) or "")
             data[channel][key + "_clear"] = form.get(key + "_clear") == "1"
+    if client_events is not None:
+        data[channel]["client_events"] = client_events
     adminops.save_notify(db, user, data, base)
 
 
@@ -2694,7 +2698,8 @@ async def notify_channel_save(request: Request, channel: str, user: str = Depend
     form = await request.form()
     try:
         save_channel(db, user, channel, form, form.get("enabled") == "1",
-                     {k: form.get(f"ev_{k}") == "1" for k in notify.EVENTS}, base_url(request))
+                     {k: form.get(f"ev_{k}") == "1" for k in notify.EVENTS}, base_url(request),
+                     {k: form.get(f"evc_{k}") == "1" for k in notify.CLIENT_EVENTS} if form.get("with_clients") else None)
     except ValueError as e:
         return redirect(f"/settings/notifications/{channel}", err=str(e))
     return redirect(f"/settings/notifications/{channel}", msg="Gespeichert")
@@ -2710,10 +2715,12 @@ async def notify_routing_save(request: Request, user: str = Depends(web_role("ad
 
 
 @router.get("/settings/notification-events", response_class=HTMLResponse)
-def notify_events_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+def notify_events_page(request: Request, who: str = "", user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     cfg = notify.load_config(db)
-    return render(request, "settings_events.html", cfg=cfg, events=notify.EVENTS, CHANNELS=notify.CHANNELS,
-                  chosen={ch: notify.channel_events(cfg, ch) for ch in notify.CHANNELS},
+    who = "clients" if who == "clients" else ""
+    events = {k: v for k, v in notify.EVENTS.items() if k in notify.CLIENT_EVENTS} if who else notify.EVENTS
+    return render(request, "settings_events.html", cfg=cfg, events=events, who=who, CHANNELS=notify.CHANNELS,
+                  chosen={ch: (notify.client_events if who else notify.channel_events)(cfg, ch) for ch in notify.CHANNELS},
                   status={ch: _channel_status(cfg, ch) for ch in notify.CHANNELS})
 
 
@@ -2721,13 +2728,16 @@ def notify_events_page(request: Request, user: str = Depends(web_role("admin")),
 async def notify_events_save(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     form = await request.form()
     data = _notify_data(notify.load_config(db))
+    clients_ = form.get("who") == "clients"
+    page = "/settings/notification-events" + ("?who=clients" if clients_ else "")
     for ch in notify.CHANNELS:
-        data[ch]["events"] = {k: form.get(f"ev_{ch}_{k}") == "1" for k in notify.EVENTS}
+        data[ch]["client_events" if clients_ else "events"] = {
+            k: form.get(f"ev_{ch}_{k}") == "1" for k in (notify.CLIENT_EVENTS if clients_ else notify.EVENTS)}
     try:
         adminops.save_notify(db, user, data, base_url(request))
     except ValueError as e:
-        return redirect("/settings/notification-events", err=str(e))
-    return redirect("/settings/notification-events", msg="Gespeichert")
+        return redirect(page, err=str(e))
+    return redirect(page, msg="Gespeichert")
 
 
 @router.get("/notifications", response_class=HTMLResponse)

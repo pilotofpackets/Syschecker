@@ -53,6 +53,7 @@ class FakePve:
         # Zustand für die Proxmox-Überwachung (pvemon)
         self.node_status = {"node": "pve1", "status": "online", "cpu": 0.1, "maxcpu": 8, "mem": 8 << 30,
                             "maxmem": 32 << 30, "uptime": 86400}
+        self.swap = {"used": 0, "total": 8 << 30}
         self.loadavg = ["0.50", "0.40", "0.30"]
         self.apt_updates = [{"Package": "pve-manager"}]
         self.certs = [{"filename": "pve-ssl.pem", "subject": "/CN=pve1", "notafter": 1760000000 + 86400 * 3650}]
@@ -175,6 +176,7 @@ class FakePve:
                 if (method, path) == ("GET", "/nodes/pve1/status"):
                     return self._reply({"loadavg": fake.loadavg, "pveversion": "pve-manager/8.2.4/faa83925c9641325",
                                         "kversion": "Linux 6.8.12-1-pve #1 SMP PREEMPT_DYNAMIC",
+                                        "swap": fake.swap,
                                         "memory": {"used": fake.node_status["mem"],
                                                    "total": fake.node_status["maxmem"]}})
                 if (method, path) == ("GET", "/nodes/pve1/apt/update"):

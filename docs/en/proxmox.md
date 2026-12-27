@@ -283,7 +283,7 @@ read-only (no agent needed on the nodes):
 
 | What | Source (API) | Problem if … |
 |---|---|---|
-| Nodes: online, CPU, RAM, load, uptime, PVE and kernel version | `/nodes`, `/nodes/{node}/status` | node offline (critical); RAM ≥ 95 %; load > 2 × CPUs (warning) |
+| Nodes: online, CPU, RAM, load, uptime, PVE and kernel version | `/nodes`, `/nodes/{node}/status` | node offline (critical); RAM ≥ 95 %; RAM overbooked: running VMs may use more in total than there is (warning, critical when swap is full); load > 2 × CPUs (warning) |
 | Updates of the nodes | `/nodes/{node}/apt/update` | note with count and an expandable package list (old → new version). Marked are a **new kernel** (reboot the node afterwards, migrate VMs first) and **QEMU** (running VMs use the new version only after a restart or migration). Display only, no notification: syschecker never installs updates on Proxmox nodes (see [Protected Proxmox nodes](#protected-proxmox-nodes)). Proxmox refreshes the list itself (daily `pveupdate`), syschecker triggers nothing |
 | Node certificates | `/nodes/{node}/certificates/info` | expires in < 30 days (warning), < 7 days or expired (critical) |
 | Storages incl. Proxmox Backup Server, NFS, Ceph RBD …; shared storages only once | `/cluster/resources?type=storage` | not available (critical); ≥ 85 % (warning), ≥ 95 % (critical); **expected full in < 14 days** (warning) |
@@ -303,6 +303,10 @@ actually in them: "Contents: N backups · size" (read via `GET /nodes/{node}/sto
 
 Admins set all thresholds at the bottom of the page (or via `PUT /api/v1/proxmox/health/settings`); monitoring can also be
 switched off there.
+
+**Memory and cores:** at the bottom of *Proxmox → VMs* you see per node and in total how much RAM the running VMs use, how
+much is assigned to them and how much there is (API: `GET /api/v1/proxmox/capacity`). "Overbooked" means more is assigned
+than available. When memory runs out, Linux on the node ends the largest VM.
 
 **VM suddenly off:** if a VM was running a moment ago and is now off, syschecker checks the reason after a minute. If
 syschecker switched it off or Proxmox has a shutdown task, there is no alert; the VM page shows who it was. Otherwise you
@@ -765,8 +769,9 @@ third-party VMs, because it is purely the Proxmox side:
    skipped ("skipped" in the log, not an error).
    **Memory:** the test VM is a second running copy. Before fetching and restoring, and again right before the start,
    syschecker checks that the node has enough free memory – the VM's RAM plus a reserve (2 GB, at least 5 % of the
-   node's RAM). If not, it is **not started** and the result gives the numbers. Otherwise Linux on the node could end
-   running VMs to make room. The ZFS cache (ARC) counts as used.
+   node's RAM). It does not start on an **overbooked** node either: when the running VMs and the test VM together may use
+   more RAM than the node has. Nothing is fetched or restored then, and the result gives the numbers. Otherwise Linux on
+   the node could end running VMs to make room. The ZFS cache (ARC) counts as used.
 3. Before starting: **all network cards disconnected** (`link_down=1`), new MAC addresses (`unique=1`) and a new
    hardware UUID, no autostart, tag `syschecker-restoretest`. The test VM never sees the network; the original is not
    touched.

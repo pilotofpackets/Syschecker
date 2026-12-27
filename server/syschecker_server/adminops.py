@@ -246,15 +246,18 @@ def notify_masked(cfg: dict) -> dict:
     email = {k: v for k, v in cfg["email"].items() if k not in ("password", "events")}
     email["password_set"] = bool(cfg["email"].get("password"))
     email["events"] = notify.channel_events(cfg, "email")
+    email["client_events"] = notify.client_events(cfg, "email")
     slack = {k: v for k, v in cfg["slack"].items() if k not in ("webhook_url", "events")}
     slack["webhook_url_set"] = bool(cfg["slack"].get("webhook_url"))
     slack["events"] = notify.channel_events(cfg, "slack")
+    slack["client_events"] = notify.client_events(cfg, "slack")
     out = {"email": email, "slack": slack, "route_mode": cfg.get("route_mode") or "both",
            "public_url": cfg.get("public_url") or ""}
     for ch, fields in notify.CHANNEL_FIELDS.items():
         conf = cfg.get(ch) or {}
         item = {"enabled": bool(conf.get("enabled")), "configured": not notify.missing(cfg, ch),
-                "active": notify.active(cfg, ch), "events": notify.channel_events(cfg, ch)}
+                "active": notify.active(cfg, ch), "events": notify.channel_events(cfg, ch),
+                "client_events": notify.client_events(cfg, ch)}
         for key, _, secret, _, _ in fields:
             if secret:
                 item[key + "_set"] = bool(conf.get(key))
@@ -343,6 +346,10 @@ def save_notify(db: Database, actor: str, data: dict, public_url: str) -> dict:
     for ch in notify.EXTRA_CHANNELS:
         if isinstance(data.get(ch), dict):
             _clean_extra(cfg, ch, data[ch])
+    for ch in notify.CHANNELS:                             # Auswahl für Clients: fehlt sie, bleibt die bisherige
+        chosen = (data.get(ch) or {}).get("client_events")
+        if isinstance(chosen, dict):
+            cfg[ch]["client_events"] = {k: bool(chosen.get(k)) for k in notify.CLIENT_EVENTS}
     cfg["events"] = {k: email["events"][k] or slack["events"][k] for k in notify.EVENTS}
     cfg["public_url"] = public_url
     cfg["route_mode"] = data.get("route_mode") if data.get("route_mode") in ROUTE_MODES else "both"

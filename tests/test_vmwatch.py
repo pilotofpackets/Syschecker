@@ -105,6 +105,11 @@ def test_restore_test_needs_free_memory(app, pve):
     assert not pve.restores and 900 not in pve.vms                      # gar nicht erst zurückgespielt
     assert not [c for c in pve.calls if c[1].endswith("/status/start")]
     pve.node_status["mem"] = 8 << 30
+    pve.vms[101] = dict(pve.vms[100], name="gross", status="running", maxmem=31 << 30)     # viel frei, aber überbucht
+    assert vmpolicy.run(db, p) == (0, 1) and not pve.restores
+    t = db.one("SELECT * FROM vm_restore_tests ORDER BY id DESC LIMIT 1")
+    assert "dürfen zusammen schon" in t["message"] and not [c for c in pve.calls if c[1].endswith("/status/start")]
+    pve.vms[101]["status"] = "stopped"                                  # ausgeschaltete zählen nicht
     assert vmpolicy.run(db, p) == (1, 0) and pve.restores
 
 
@@ -127,7 +132,7 @@ def test_snapshot_plan_warns_when_vm_is_gone_afterwards(app, pve, monkeypatch):
 
 def test_servers_has_its_own_address(web):
     r = web.get("/?q=web", follow_redirects=False)
-    assert r.status_code == 302 and r.headers["location"] == "/servers?q=web"
+    assert r.status_code == 303 and r.headers["location"] == "/servers?q=web"
     page = web.get("/").text
     assert 'href="/servers" class="active"' in page and web.get("/servers").status_code == 200
 
@@ -168,3 +173,18 @@ def test_oncall_alarm_per_vm_closes_when_it_runs_again(app):
     oncall.on_event(db, "vm_running", "ok", "VM 100 web01 läuft wieder", "", None)
     assert [(a["title"][:12], a["status"] == "resolved") for a in db.query("SELECT * FROM alerts ORDER BY id")] == \
         [("VM 100 web01", True), ("VM 101 web02", False)]
+
+
+def test_capacity_at_the_bottom_of_the_vm_page(app, web, api, pve):
+    """RAM: genutzt, vergeben, vorhanden – über alle laufenden VMs, unabhängig von der Suche."""
+    from syschecker_server import pvemon
+    db = app.state.db
+    pve.vms[100].update(status="running", mem=6 << 30, maxmem=40 << 30, maxcpu=4)
+    vms.sync_all(db)
+    page = web.get("/vms").text
+    assert 'id="auslastung"' in page and "nach der nächsten Prüfung" in page       # Größe des Nodes noch unbekannt
+    pvemon.check_cluster(db, proxmox.list_clusters(db)[0])
+    page = web.get("/vms?q=gibtsnicht").text.split('id="auslastung"')[1]
+    assert "6.0 GB von 32.0 GB" in page and "40.0 GB von 32.0 GB" in page and "125 %" in page and "überbucht" in page
+    t = api.get("/api/v1/proxmox/capacity").json()["total"]
+    assert (t["mem_used"], t["mem_assigned"], t["mem_total"]) == (6 << 30, 40 << 30, 32 << 30) and t["running"] == 1

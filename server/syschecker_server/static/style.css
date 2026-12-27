@@ -780,7 +780,7 @@ details.sw-item > .hchips { padding: 0 0 10px; }
 @media (prefers-reduced-motion: reduce) { .stepper li.wait::before { animation: none; } }
 .stepper li.todo { color: var(--muted); }
 /* VM-Vorlagen: Karten mit Größenangaben */
-.vt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.vt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 14px; }
 .vt-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 .vt-card.off { opacity: .65; }
 .vt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
@@ -1871,3 +1871,10 @@ a.dist-item:hover { background: var(--hover); text-decoration: none; }
 .dist-l { overflow-wrap: anywhere; }
 .dist-n { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dist-item .meter { grid-column: 1 / -1; }
+
+/* Ereignisse je Dienst: Server und Clients getrennt */
+#auslastung { margin-top: 16px; }
+.ev-table { width: 100%; } .ev-table th:not(:first-child), .ev-table td:not(:first-child) { width: 76px; text-align: center; }
+@media (max-width: 640px) { .ev-table { table-layout: fixed; } .ev-table th, .ev-table td { padding-left: 4px; padding-right: 4px; overflow-wrap: anywhere; }
+  .ev-table th:not(:first-child), .ev-table td:not(:first-child) { width: 60px; } }
+.ev-table td { vertical-align: middle; } .ev-table input[type=checkbox] { width: 18px; height: 18px; margin: 0; vertical-align: middle; }

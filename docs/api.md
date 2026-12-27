@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**466 Endpunkte.**
+**467 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -286,6 +286,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
+| GET | `/api/v1/proxmox/capacity` | viewer | Arbeitsspeicher (Byte) und Kerne je Node und gesamt: von laufenden VMs genutzt, an sie vergeben, vorhanden. |
 | GET | `/api/v1/proxmox/choices` | operator | Auswahllisten einer Umgebung (Standard: erste) für Baupläne/Vorlagen. |
 | GET | `/api/v1/proxmox/clusters` | admin | List Clusters |
 | POST | `/api/v1/proxmox/clusters` | admin | Create Cluster |
@@ -439,7 +440,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | PUT | `/api/v1/settings/ipam` | admin | Teiländerung, z. B. {"enabled": true, "provider": "netbox" / "custom", "url": "https://netbox.firma.lan", "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Token leer = unverändert, ``token_clea |
 | POST | `/api/v1/settings/ipam/test` | admin | Verbindung prüfen und gleich abgleichen. |
 | GET | `/api/v1/settings/notify` | admin | Notify Get |
-| PUT | `/api/v1/settings/notify` | admin | Teiländerung, z. B. {"email": {"enabled": true, "host": "smtp.firma.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Weitere Kanäle: teams (webhook_u |
+| PUT | `/api/v1/settings/notify` | admin | Teiländerung, z. B. {"email": {"enabled": true, "host": "smtp.firma.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Je Kanal gilt events für Server  |
 | POST | `/api/v1/settings/notify/test/{channel}` | admin | Notify Test |
 | GET | `/api/v1/settings/provisioning` | admin | Provisioning Get |
 | PUT | `/api/v1/settings/provisioning` | admin | default_profile, pxe_unknown_action (menu/install), global_enroll_enabled, host_approval. |

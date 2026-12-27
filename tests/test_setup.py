@@ -98,7 +98,7 @@ def test_continues_where_left_off_and_later(app, web):
     web.get("/setup?step=backup")
     assert "syschecker selbst sichern" in web.get("/setup").text
     assert "Später weitermachen" in web.get("/setup").text
-    assert web.post("/setup/later", follow_redirects=False).headers["location"].startswith("/?msg=")
+    assert web.post("/setup/later", follow_redirects=False).headers["location"].startswith("/servers?msg=")
     assert not setupwizard.first_run(app.state.db)
     assert "Weiter einrichten" in web.get("/").text             # Hinweis, solange noch keine Maschine da ist
 

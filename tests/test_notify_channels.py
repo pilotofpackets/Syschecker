@@ -318,7 +318,7 @@ def test_sms_says_what_happened():
     assert text == ("[syschecker] 5 Meldungen\nKRITISCH offline: lxproxy01, lxapi, lxws01\nKRITISCH lxweb: Container app - "
                     "gestoppt (Exit 1)\nOK lxold: wieder erreichbar")
     assert "u. a." not in text and "http" not in text
-    assert notify.Notifier.format(items, "https://x")[0].startswith("[syschecker] 5 Meldungen: offline: lxproxy01")
+    assert notify.Notifier.format(items, "https://x")[0].startswith("[syschecker] KRITISCH: 5 Meldungen: offline: lxproxy01")
     many = [dict(items[3], hostname=f"h{n}", title=f"h{n}: Container c{n} – gestoppt") for n in range(40)]
     text = notify.sms_compose(many)
     assert len(text) <= notify.SMS_MAX and text.splitlines()[-1].startswith("... und ") and "h0: Container c0" in text
@@ -356,7 +356,7 @@ def test_email_level_first_text_and_html():
             "title": f"{h}: offline", "body": "kein <Lebenszeichen>"} for h in ("web01", "db02")]
     ok = {"kind": "online", "severity": "ok", "hostname": "old", "title": "old: wieder erreichbar"}
     subject, text, html = notify.email_compose([ok, disk] + off, "")
-    assert subject.startswith("[syschecker] 4 Meldungen: offline: web01, db02")
+    assert subject.startswith("[syschecker] KRITISCH: 4 Meldungen: offline: web01, db02")
     assert text.index("KRITISCH (2)") < text.index("WARNUNG (1)") < text.index("OK (1)")
     assert "  web01: offline\n    kein <Lebenszeichen>" in text and "/hosts/" not in text   # ohne Adresse kein Link
     assert "kein &lt;Lebenszeichen&gt;" in html and "<Lebenszeichen>" not in html
@@ -409,14 +409,14 @@ def test_slack_and_teams_like_the_email():
     assert text.splitlines()[:2] == ["🟠 *Warnung: mbp*", "Systemplatte (/) ist in etwa 13 Tagen voll"]
     assert "<https://sc.example/hosts/h1|Maschine öffnen>" in text
     text = notify.slack_compose([disk] + off, "https://sc.example")
-    assert text.startswith("🔴 *3 Meldungen*") and text.index("*KRITISCH (2)*") < text.index("*WARNUNG (1)*")
+    assert text.startswith("🔴 *KRITISCH: 3 Meldungen*") and text.index("*KRITISCH (2)*") < text.index("*WARNUNG (1)*")
     assert "🔴 *web01*: offline" in text and "_kein &lt;Lebenszeichen&gt; &amp; Co_" in text
     card = notify.teams_card([disk], "https://sc.example")
     assert card["body"][1]["text"] == "Warnung: mbp" and card["body"][1]["color"] == "Warning"
     assert card["actions"] == [{"type": "Action.OpenUrl", "title": "Maschine öffnen", "url": "https://sc.example/hosts/h1"}]
     card = notify.teams_card([disk] + off, "https://sc.example")
     heads = [b["text"] for b in card["body"] if b["type"] == "TextBlock"]
-    assert heads[1:] == ["3 Meldungen", "KRITISCH (2)", "WARNUNG (1)"]
+    assert heads[1:] == ["KRITISCH: 3 Meldungen", "KRITISCH (2)", "WARNUNG (1)"]
     boxes = [b for b in card["body"] if b["type"] == "Container"]
     assert [b["style"] for b in boxes] == ["attention", "attention", "warning"]
     assert "[Maschine öffnen](https://sc.example/hosts/web01)" in boxes[0]["items"][-1]["text"]
@@ -464,7 +464,7 @@ def test_telegram_and_ntfy_like_the_email():
     assert msg["title"] == "Warnung: mbp" and msg["message"].startswith("Systemplatte (/) ist in etwa 13 Tagen voll")
     assert msg["click"] == "https://sc.example/hosts/h1" and msg["actions"][0]["label"] == "Maschine öffnen"
     msg = notify.ntfy_compose([disk] + off)
-    assert msg["title"] == "3 Meldungen" and msg["click"] == "https://sc.example"
+    assert msg["title"] == "KRITISCH: 3 Meldungen" and msg["click"] == "https://sc.example"
     assert msg["message"].startswith("KRITISCH (2)\n• web01: offline – kein <Lebenszeichen>")
     assert notify.ntfy_compose([disk], tr=lambda x: notify.i18n.t(x, "en"))["title"] == "Warning: mbp"
     # Telegram lehnt HTML ab (400) -> Text
@@ -510,7 +510,7 @@ def test_matrix_and_webhook_like_the_email():
     assert h.index("<b>KRITISCH (2)</b>") < h.index("<b>WARNUNG (1)</b>")
     assert "&nbsp;&nbsp;&nbsp;&nbsp;<i>kein &lt;Lebenszeichen&gt;</i>" in h and "kein <Lebenszeichen>" in mx["body"]
     p = notify.webhook_payload([disk] + off, "https://sc.example")
-    assert p["title"] == "3 Meldungen" and p["severity"] == "critical" and p["subject"].startswith("[syschecker] 3 Meldungen")
+    assert p["title"] == "KRITISCH: 3 Meldungen" and p["severity"] == "critical" and p["subject"].startswith("[syschecker] KRITISCH: 3 Meldungen")
     assert p["text"].index("KRITISCH (2)") < p["text"].index("WARNUNG (1)") and "https://sc.example" in p["text"]
     assert [e["host"] for e in p["events"]] == ["mbp", "web01", "db02"]
     assert p["events"][0]["time"] == "2023-11-14T22:13:20Z" and p["events"][0]["level"] == "Warnung"
@@ -536,3 +536,40 @@ def test_delivery_matrix_and_webhook_use_the_new_layout(app, receiver):
     hook = json.loads(next(g for g in got if g["path"] == "/hook")["body"])
     assert hook["title"] == "KRITISCH: web01" and hook["events"][0]["link"] == "https://sc.example/hosts/h1"
     assert "syschecker · https://sc.example" in hook["text"] and "lang" not in hook["events"][0]
+
+
+def test_events_for_servers_and_clients_separately(app, client, web, api):
+    """Platte voll nur bei Servern melden: Clients bleiben still, alles andere wie bisher."""
+    from conftest import enroll
+    db, n = app.state.db, app.state.notifier
+    ids = {}
+    for name in ("web01", "laptop7"):
+        ids[name] = enroll(client, name)["host_id"]
+    db.execute("UPDATE hosts SET role = 'client' WHERE id = ?", (ids["laptop7"],))
+    host = lambda name: {"id": ids[name], "hostname": name}         # wie von vielen Stellen: ohne Rolle
+    page = web.get("/settings/notifications/slack").text
+    assert 'name="evc_disk_full" value="1" checked' in page and 'name="evc_offline"' not in page
+    web.post("/settings/notifications/slack", data={"slack_webhook": "https://hooks.example/x", "enabled": "1",
+                                                    "with_clients": "1", "ev_disk_full": "1", "ev_offline": "1",
+                                                    "evc_admin_added": "1"})
+    db.execute("DELETE FROM notifications")
+    n.emit("disk_full", "web01: Platte fast voll", "", host("web01"))
+    n.emit("disk_full", "laptop7: Platte fast voll", "", host("laptop7"))
+    n.emit("admin_added", "laptop7: Konto x hat jetzt Admin-Rechte", "", host("laptop7"))
+    n.emit("admin_added", "web01: Konto x hat jetzt Admin-Rechte", "", host("web01"))
+    sent = []
+    n.slack_transport = lambda url, text: sent.append(text)
+    n.deliver_pending()
+    text = "\n".join(sent)
+    assert "Platte fast voll" in text and "Admin-Rechte" in text and "KRITISCH: 2 Meldungen" in text
+    assert "laptop7: Platte" not in text and "*web01*: Konto" not in text and text.count("web01") == 1
+    # andere Seiten und Teiländerungen lassen die Auswahl für Clients stehen
+    api.put("/api/v1/settings/notify", json={"slack": {"events": {"reboot": True}}})
+    c = api.get("/api/v1/settings/notify").json()["slack"]["client_events"]
+    assert c["admin_added"] and not c["disk_full"] and not c["reboot"]
+    c = api.put("/api/v1/settings/notify", json={"slack": {"client_events": {"disk_full": True}}}).json()["slack"]
+    assert c["client_events"]["disk_full"] and c["client_events"]["admin_added"] and c["events"]["reboot"]
+    web.post("/settings/notification-events", data={"who": "clients", "ev_slack_security": "1"})
+    c = api.get("/api/v1/settings/notify").json()["slack"]
+    assert [k for k, on in c["client_events"].items() if on] == ["security"] and c["events"]["disk_full"]
+    assert "Clients" in web.get("/settings/notification-events?who=clients").text

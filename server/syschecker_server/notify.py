@@ -121,6 +121,14 @@ SETUP_QUIET = {"offline", "online", "reboot", "firewall", "port_opened", "baseli
                "unit_failed", "resources", "health_recovered", "min_version", "config_changed", "ssh_key",
                "user_change", "admin_added", "cron_added", "ip_changed", "vulnerability", "container_problem",
                "container_recovered", "disk_full"}
+# Ereignisse, die Server und Clients betreffen können: dafür gibt es je Kanal eine zweite Auswahl. „Host meldet sich
+# nicht mehr“ fehlt hier absichtlich – Clients gehen ständig aus und an und lösen das nie aus.
+CLIENT_EVENTS = ("security", "reboot", "job_failed", "container_problem", "container_recovered", "container_update",
+                 "new_host", "admin_added", "user_change", "ssh_key", "port_opened", "firewall", "min_version",
+                 "vulnerability", "cron_added", "disk_full", "unit_failed", "cert_expiring", "resources",
+                 "health_recovered", "security_overdue", "os_eol", "config_changed", "baseline", "cis_regression",
+                 "ip_changed", "host_security")
+CLIENT_ONLY = ("client_orphaned", "mobile_issue")           # betreffen nur Clients: eine Auswahl reicht
 ICON = {"critical": "🔴", "warning": "🟠", "info": "🔵", "ok": "🟢"}
 MAX_ATTEMPTS = 5
 BATCH = 50
@@ -187,6 +195,23 @@ def channel_events(cfg: dict, channel: str) -> dict:
     if isinstance(own, dict):            # Ereignisse, die es beim Speichern noch nicht gab: Voreinstellung statt stumm
         return {**preset, **own}
     return cfg["events"] if channel in ("email", "slack") else preset
+
+
+def client_events(cfg: dict, channel: str) -> dict:
+    """Auswahl eines Kanals für Meldungen von Clients. Solange nichts Eigenes gespeichert ist: wie für Server."""
+    base = channel_events(cfg, channel)
+    own = (cfg.get(channel) or {}).get("client_events")
+    own = own if isinstance(own, dict) else {}
+    return {k: bool(own.get(k, base.get(k, False))) for k in CLIENT_EVENTS}
+
+
+def wants(cfg: dict, channel: str, kind: str | None, client: bool = False) -> bool:
+    """Meldet dieser Kanal das Ereignis – für einen Client bzw. einen Server?"""
+    if not kind:
+        return True
+    if client and kind in CLIENT_EVENTS:
+        return client_events(cfg, channel)[kind]
+    return bool(channel_events(cfg, channel).get(kind, False))
 
 
 def missing(cfg: dict, channel: str) -> list[str]:
@@ -481,6 +506,8 @@ def message_parts(items: list[dict], public_url: str = "", tr=lambda x: x, tz=No
         subject = f"[syschecker] {head} – {r['what']}" if r["host"] else f"[syschecker] {head}: {r['what']}"
     else:
         head = tr(f"{len(rows)} Meldungen")
+        if rows[0]["sev"] == "critical":                    # Dringendes gehört auch bei mehreren nach vorn
+            head = f"{level('critical')}: {head}"
         subject = f"[syschecker] {head}: " + "; ".join(summary_lines(items, tr))
     if len(subject) > 200:
         subject = subject[:199].rstrip(" ,;") + "…"
@@ -902,7 +929,8 @@ class Notifier:
             except Exception:  # noqa: BLE001
                 log.exception("Ereignis für die App")
         cfg = load_config(self.db)
-        if not (cfg["events"].get(kind, False) or any(channel_events(cfg, ch).get(kind, False) for ch in CHANNELS)):
+        client = self._is_client(host)
+        if not any(wants(cfg, ch, kind, client) for ch in CHANNELS) and (client or not cfg["events"].get(kind, False)):
             return False
         if in_maintenance:
             return False                                     # Host im Wartungsmodus
@@ -916,6 +944,13 @@ class Notifier:
             (now(), kind, severity, (host or {}).get("id"), (host or {}).get("hostname"),
              title, body))
         return True
+
+    def _is_client(self, host: dict | None) -> bool:
+        if not host or not host.get("id"):
+            return False
+        if "role" in host:
+            return host["role"] == "client"
+        return bool(self.db.one("SELECT 1 AS x FROM hosts WHERE id = ? AND role = 'client'", (host["id"],)))
 
     def report_events(self, host: dict, events: list[dict]) -> None:
         """Übersetzt die Zustandswechsel aus Database.store_report in Benachrichtigungen."""
@@ -1031,9 +1066,11 @@ class Notifier:
     def format(items: list[dict], public_url: str = "", lang: str = i18n.DEFAULT) -> tuple[str, str]:
         t = lambda text: i18n.t(text, lang)                     # Meldungen sind deutsch gespeichert
         if len(items) == 1:
-            subject = t(items[0]["title"])
+            urgent = f"{t(SMS_LEVEL['critical'])}: " if items[0].get("severity") == "critical" else ""
+            subject = urgent + t(items[0]["title"])
         else:
-            subject = f"{t(f'{len(items)} Meldungen')}: " + "; ".join(summary_lines(items, t))
+            urgent = f"{t(SMS_LEVEL['critical'])}: " if _worst(items) == "critical" else ""
+            subject = f"{urgent}{t(f'{len(items)} Meldungen')}: " + "; ".join(summary_lines(items, t))
             if len(subject) > 160:
                 subject = subject[:159].rstrip(" ,;") + "…"
         lines = []
@@ -1050,16 +1087,15 @@ class Notifier:
         out = []
         team_targets = []
         kind = item.get("kind")
-        want_email = channel_events(cfg, "email").get(kind, False) if kind else True
-        want_slack = channel_events(cfg, "slack").get(kind, False) if kind else True
+        client = self._is_client({"id": item.get("host_id")})
+        want_email, want_slack = wants(cfg, "email", kind, client), wants(cfg, "slack", kind, client)
         if team:
             from .teams import recipients, webhooks
             emails = recipients(self.db, team)
             if emails and cfg["email"]["enabled"] and want_email:
                 team_targets.append((f"team:{team['id']}:email", "email", emails))
             for n, h in enumerate(webhooks(team)):
-                want = want_slack if h["type"] == "slack" else \
-                    (channel_events(cfg, h["type"]).get(kind, False) if kind else True)
+                want = wants(cfg, h["type"], kind, client)
                 if not want:
                     continue
                 key = f"team:{team['id']}:slack" if h["type"] == "slack" and n == 0 else f"team:{team['id']}:{h['type']}{n}"
@@ -1073,7 +1109,7 @@ class Notifier:
             if cfg["slack"]["enabled"] and want_slack:
                 out.append(("slack", "slack", cfg["slack"]["webhook_url"]))
             for ch in EXTRA_CHANNELS:
-                if active(cfg, ch) and (channel_events(cfg, ch).get(kind, False) if kind else True):
+                if active(cfg, ch) and wants(cfg, ch, kind, client):
                     out.append((ch, ch, None))
         return out + team_targets
 

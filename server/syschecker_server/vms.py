@@ -305,6 +305,36 @@ def list_vms(db: Database) -> list[dict]:
     return rows
 
 
+def capacity(db: Database, rows: list[dict]) -> dict:
+    """Arbeitsspeicher und Kerne je Node: von laufenden VMs genutzt, an sie vergeben und vorhanden. Vorhanden kommt aus
+    der Zustandsprüfung der Umgebung (0 = noch nicht geprüft). -> {"nodes": [...], "total": {...}}"""
+    hardware = {}
+    for r in db.query("SELECT cluster_id, data_json FROM pve_health"):
+        for n in json.loads(r["data_json"] or "{}").get("nodes") or []:
+            hardware[(r["cluster_id"], n["node"])] = n
+    nodes: dict[tuple, dict] = {}
+    for v in rows:
+        if v["template"] or v["status"] != "running":
+            continue
+        key = (v["cluster_id"], v["node"])
+        n = nodes.setdefault(key, {"cluster_id": v["cluster_id"], "cluster": v["cluster"], "node": v["node"], "running": 0,
+                                   "mem_used": 0, "mem_assigned": 0, "cores_assigned": 0})
+        n["running"] += 1
+        n["mem_used"] += v["mem"] or 0
+        n["mem_assigned"] += v["maxmem"] or 0
+        n["cores_assigned"] += v["maxcpu"] or 0
+    for key, n in nodes.items():
+        hw = hardware.get(key) or {}
+        n.update(mem_total=hw.get("maxmem") or 0, cores_total=hw.get("maxcpu") or 0, swap_used=hw.get("swap") or 0,
+                 swap_total=hw.get("maxswap") or 0)
+    out = sorted(nodes.values(), key=lambda n: (n["cluster"], n["node"]))
+    total = {k: sum(n[k] for n in out) for k in ("running", "mem_used", "mem_assigned", "mem_total", "cores_assigned",
+                                                 "cores_total", "swap_used", "swap_total")}
+    if any(not n["mem_total"] for n in out):               # Summe nur, wenn jeder Node bekannt ist – sonst wäre sie falsch
+        total["mem_total"] = total["cores_total"] = 0
+    return {"nodes": out, "total": total}
+
+
 def cluster_counts(db: Database, cluster_id: int) -> tuple[int, int]:
     """Anzahl VMs und Templates einer Umgebung im Inventar."""
     n = db.one("SELECT SUM(template = 0) AS vms, SUM(template = 1) AS tpl FROM proxmox_vms WHERE cluster_id = ?",

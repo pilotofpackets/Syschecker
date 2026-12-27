@@ -49,6 +49,29 @@
     </div>
     {% else %}<div class="rl-empty">{% if q or stage %}Keine VMs für diese Auswahl.{% else %}Noch keine VMs – Proxmox-Umgebung einrichten und abgleichen.{% endif %}</div>{% endfor %}
   </div>
+{% if capacity.nodes %}
+{% macro usage(label, value, total, text, alarm) %}{% set pct = (value / total * 100)|round|int if total else 0 %}
+<div><div class="pve-ml"><span>{{ label }}</span><span>{{ text }}{% if total %} <span class="{{ 'crit-text' if alarm and pct > 100 else 'muted' }}">{{ pct }} %</span>{% endif %}</span></div>
+  {% if total %}<div class="meter {{ ('crit' if pct > 100 else 'warn' if pct >= 90 else 'ok') if alarm else '' }}"><i style="width:{{ [pct, 100]|min }}%"></i></div>{% endif %}</div>{% endmacro %}
+{% macro usages(n) %}
+<div class="pve-meters">
+  {{ usage('RAM genutzt', n.mem_used, n.mem_total, (n.mem_used|bytes) ~ ' von ' ~ (n.mem_total|bytes) if n.mem_total else n.mem_used|bytes, true) }}
+  {{ usage('RAM vergeben', n.mem_assigned, n.mem_total, (n.mem_assigned|bytes) ~ ' von ' ~ (n.mem_total|bytes) if n.mem_total else n.mem_assigned|bytes, true) }}
+  {% if n.swap_total %}{{ usage('Swap', n.swap_used, n.swap_total, (n.swap_used|bytes) ~ ' von ' ~ (n.swap_total|bytes), true) }}{% endif %}
+  {{ usage('Kerne vergeben', n.cores_assigned, n.cores_total, n.cores_assigned ~ ' von ' ~ n.cores_total if n.cores_total else n.cores_assigned, false) }}
+</div>
+{% if n.mem_total and n.mem_assigned > n.mem_total %}<p class="muted fs-sm m-0 mt-10"><span class="badge crit">überbucht</span> Die laufenden VMs dürfen zusammen mehr Arbeitsspeicher nutzen, als da ist. Wird er knapp, beendet Linux eine VM. Abhilfe: RAM der VMs verkleinern, VMs ausschalten oder RAM nachrüsten.</p>{% endif %}
+{% if not n.mem_total %}<p class="muted fs-sm m-0 mt-10">Wie viel vorhanden ist, steht nach der nächsten Prüfung der Proxmox-Umgebung hier.</p>{% endif %}
+{% endmacro %}
+<div class="panel" id="auslastung">
+  <h2 class="mt-0">Arbeitsspeicher und Kerne</h2>
+  <p class="muted fs-sm">Alle laufenden VMs und Container, unabhängig von der Suche.</p>
+  <div class="vt-grid pve-nodes">
+    {% if capacity.nodes|length > 1 %}<article class="vt-card"><div class="vt-head"><div><h3 class="vt-name">Gesamt</h3><div class="vt-sub">{{ (capacity.nodes|length)|count('Node|Nodes') }} · {{ (capacity.total.running)|count('VM läuft|VMs laufen') }}</div></div></div>{{ usages(capacity.total) }}</article>{% endif %}
+    {% for n in capacity.nodes %}<article class="vt-card"><div class="vt-head"><div><h3 class="vt-name">{{ n.node }}</h3><div class="vt-sub">{{ n.cluster }} · {{ (n.running)|count('VM läuft|VMs laufen') }}</div></div></div>{{ usages(n) }}</article>{% endfor %}
+  </div>
+</div>
+{% endif %}
 </section>
 
 <section class="ptab" id="templates">

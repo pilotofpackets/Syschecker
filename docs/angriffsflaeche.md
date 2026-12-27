@@ -4,13 +4,12 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**839 Routen**, davon 497 schreibend · 6 für Agents · 52 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 434 API · 347 Weboberfläche.
+**840 Routen**, davon 497 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 435 API · 348 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
 | Methode | Pfad | erreichbar über | Prüfung |
 |---|---|---|---|
-| GET | `/` | web | ohne Anmeldung / eigene Prüfung |
 | POST | `/account/language` | web | wirkt nur mit Sitzung (ohne: nur Cookie für die Anmeldeseite bzw. 401) |
 | POST | `/account/theme` | web | wirkt nur mit Sitzung (ohne: nur Cookie für die Anmeldeseite bzw. 401) |
 | POST | `/account/timezone` | web | wirkt nur mit Sitzung (ohne: nur Cookie für die Anmeldeseite bzw. 401) |
@@ -325,6 +324,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/provisioning/tokens/global/reveal` | web | admin |
 | POST | `/api/v1/provisioning/tokens/rotate` | web | admin |
 | DELETE | `/api/v1/provisioning/tokens/{token_id}` | web | admin |
+| GET | `/api/v1/proxmox/capacity` | web | viewer |
 | GET | `/api/v1/proxmox/choices` | web | operator |
 | GET | `/api/v1/proxmox/clusters` | web | admin |
 | POST | `/api/v1/proxmox/clusters` | web | admin |
@@ -517,6 +517,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 | Methode | Pfad | erreichbar über | Rolle |
 |---|---|---|---|
+| GET | `/` | web | viewer |
 | GET | `/about` | web | viewer |
 | GET | `/about/license` | web | viewer |
 | GET | `/about/sbom.json` | web | admin |

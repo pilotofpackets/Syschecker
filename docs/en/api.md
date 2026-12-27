@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**466 endpoints.**
+**467 endpoints.**
 
 ## Agents and setup
 
@@ -286,6 +286,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
+| GET | `/api/v1/proxmox/capacity` | viewer | Memory (bytes) and cores per node and in total: used by running VMs, assigned to them, available. |
 | GET | `/api/v1/proxmox/choices` | operator | Choice lists of an environment (default: first) for blueprints/templates. |
 | GET | `/api/v1/proxmox/clusters` | admin | List Clusters |
 | POST | `/api/v1/proxmox/clusters` | admin | Create Cluster |
@@ -439,7 +440,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | PUT | `/api/v1/settings/ipam` | admin | Partial update, e.g. {"enabled": true, "provider": "netbox" / "custom", "url": "https://netbox.example.lan", "token": "…", "fingerprint": "", "register": true, "interval_minutes": 15}. Empty token = unchanged, ``token_cl |
 | POST | `/api/v1/settings/ipam/test` | admin | Check the connection and sync right away. |
 | GET | `/api/v1/settings/notify` | admin | Notify Get |
-| PUT | `/api/v1/settings/notify` | admin | Partial change, e.g. {"email": {"enabled": true, "host": "smtp.corp.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Further channels: teams (webhook |
+| PUT | `/api/v1/settings/notify` | admin | Partial change, e.g. {"email": {"enabled": true, "host": "smtp.corp.lan", "password": "…", "events": {"offline": true}}, "slack": {"webhook_url": "https://hooks…"}, "route_mode": "both"}. Per channel, events applies to s |
 | POST | `/api/v1/settings/notify/test/{channel}` | admin | Notify Test |
 | GET | `/api/v1/settings/provisioning` | admin | Provisioning Get |
 | PUT | `/api/v1/settings/provisioning` | admin | default_profile, pxe_unknown_action (menu/install), global_enroll_enabled, host_approval. |

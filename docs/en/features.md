@@ -212,9 +212,9 @@ Own area with explanations in plain language. [security.md](security.md)
 ## 11. Notifications and on call
 
 - **Channels:** e-mail, Slack, Microsoft Teams, Telegram, Matrix, ntfy, SMS (any HTTP SMS gateway), webhook, Apple push to the app, local push
-  on the Wi-Fi. Targeted at the host's **responsible team**; events selectable individually (security updates,
+  on the Wi-Fi. Targeted at the host's **responsible team**; events selectable individually and **separately for servers and clients** (security updates,
   offline, job failed, container, disk full, certificate, baseline, CIS regression, backup, Proxmox …); delivery log.
-  Several notifications at once are summarised (“3 notifications: offline: web01, db02, app03”); the SMS has no link
+  Several notifications at once are summarised (“CRITICAL: 3 notifications: offline: web01, db02, app03”); the SMS has no link
   and no emoji. E-mail, Slack, Teams, Matrix, Telegram, ntfy, webhook, SMS and the app's notifications name level and machine first, then
   what happened. E-mail, Slack, Teams, Matrix, Telegram, ntfy and webhook also show details, time and a link to the machine and group several notifications by urgency (the e-mail as
   HTML and text, Teams as a card in the colour of the level, ntfy with priority and an "Open machine" button, the webhook also with

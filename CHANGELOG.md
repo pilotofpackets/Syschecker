@@ -13,8 +13,15 @@ Linux-Agent 0.11.38.
 - **Alarm, wenn eine VM plötzlich aus ist** („VM läuft unerwartet nicht mehr“, kritisch): auch für VMs ohne Agent und
   ohne bekannte IP. Ausgeschaltet über syschecker oder Proxmox zählt nicht als Alarm; die VM-Seite zeigt, wer es war. Die
   Meldung nennt, was syschecker zu der Zeit auf Proxmox tat. Läuft sie wieder, folgt eine Entwarnung.
+- **Virtuelle Maschinen → Arbeitsspeicher und Kerne:** unten auf der Seite steht je Node und gesamt, wie viel RAM die
+  laufenden VMs nutzen, wie viel an sie vergeben und wie viel vorhanden ist, dazu Swap und Kerne.
+- **Warnung bei überbuchtem Arbeitsspeicher eines Nodes:** wenn die laufenden VMs zusammen mehr RAM nutzen dürfen, als
+  der Node hat. Ist auch der Swap voll, kommt die Meldung als kritisch – dann kann Linux jederzeit eine VM beenden.
 - **Maschinen ohne Agent in der Serverliste:** VMs, auf die kein Agent darf (Appliances, fremde Systeme), übernehmen unter
   *Server aufnehmen → Ohne Agent* oder auf der VM-Seite. Status, Ping, Laufzeit und Backup kommen aus Proxmox.
+- **Meldungen für Server und Clients getrennt:** Je Dienst und Ereignis zwei Häkchen, z. B. „Festplatte fast voll“ nur
+  bei Servern. Ohne eigene Auswahl bleibt alles wie bisher.
+- **„KRITISCH“ steht immer vorn**, auch wenn mehrere Meldungen in einer Nachricht zusammengefasst sind.
 - **Eigene Adresse für die Serverliste:** `/servers`. Die Startseite `/` führt weiter dorthin.
 - **Benutzer sperren, entsperren, löschen mit einem kleinen Fenster** (*Server → Reiter Konten*): Knopf, bei Bedarf
   weitere Maschinen mit demselben Konto anhaken, fertig. Der Knopf heißt *entsperren*, sobald das Konto gesperrt ist; ob
@@ -30,7 +37,8 @@ Linux-Agent 0.11.38.
 
 ### Behoben
 - **Wiederherstellungstest prüft jetzt den Arbeitsspeicher des Nodes**, bevor er die Kopie einer VM startet. War zu wenig
-  frei, konnte Linux auf dem Node eine laufende VM beenden. Reicht es nicht, wird die Test-VM nicht gestartet.
+  frei, konnte Linux auf dem Node eine laufende VM beenden. Reicht es nicht oder ist der Node überbucht, wird nichts
+  zurückgespielt und die Test-VM nicht gestartet.
 - **Neue Meldungsarten bleiben nicht mehr stumm:** Hatte ein Kanal eine gespeicherte Ereignisauswahl, waren Ereignisse
   aus späteren Versionen dort ausgeschaltet, ohne dass man es sah. Jetzt gilt für sie die Voreinstellung.
 - **Bereitschaft:** Alarme zu VMs ohne Agent schließen sich jetzt selbst, wenn die VM wieder da ist, und zwei VMs mit

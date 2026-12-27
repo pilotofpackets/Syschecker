@@ -264,3 +264,21 @@ def test_node_updates_listed_read_only(app, web, api, pve):
     page = web.get("/proxmox-health").text
     assert "proxmox-kernel-6.8" in page and "nie Updates" in page and "neuer Kernel" in page
     assert {m for m, _, _ in pve.calls} == {"GET"}                       # nichts installiert, nichts angestoßen
+
+
+def test_overbooked_memory_is_reported(app, pve):
+    """Laufende VMs dürfen zusammen mehr RAM nutzen, als der Node hat: Warnung, mit vollem Swap kritisch."""
+    from syschecker_server import proxmox
+    client = proxmox.ProxmoxClient(proxmox.list_clusters(app.state.db)[0])
+    found = lambda: {i["key"]: i for i in pvemon.evaluate(pvemon.collect(client), dict(pvemon.DEFAULTS))
+                     if i["key"].endswith("overbooked")}
+    pve.vms[100].update(status="running", maxmem=30 << 30)
+    assert not found()
+    pve.vms[100]["maxmem"] = 54 << 30
+    i = found()["node:pve1:overbooked"]
+    assert i["severity"] == "warning" and "54 GB nutzen, vorhanden sind 32 GB" in i["message"]
+    pve.swap = {"used": 8 << 30, "total": 8 << 30}
+    i = found()["node:pve1:overbooked"]
+    assert i["severity"] == "critical" and "Swap ist voll" in i["message"]
+    pve.vms[100]["status"] = "stopped"                                   # ausgeschaltete zählen nicht
+    assert not found()

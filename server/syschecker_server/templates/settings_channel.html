@@ -18,11 +18,21 @@
     <div class="form-grid">
       <div class="lbl">Ereignisse</div>
       <div class="ctl">
-        <details class="fold m-0"><summary>{{ chosen.values()|select|list|length }} von {{ events|length }} Ereignissen ausgewählt – ändern</summary>
-        <div class="fold-body"><div class="chips">{% for key, (elabel, default) in events.items() %}<label class="chip"><input type="checkbox" name="ev_{{ key }}" value="1" {{ 'checked' if chosen.get(key) }}><span>{{ elabel }}</span></label>{% endfor %}</div>
-        <div class="mt-8" style="display:flex;gap:6px">
-          <button type="button" class="small secondary" onclick="document.querySelectorAll('#chform input[name^=ev_]').forEach(function(c){c.checked=true})">alle</button>
-          <button type="button" class="small secondary" onclick="document.querySelectorAll('#chform input[name^=ev_]').forEach(function(c){c.checked=false})">keine</button></div></div></details></div>
+        <input type="hidden" name="with_clients" value="1">
+        <details class="fold m-0"><summary>{{ chosen.values()|select|list|length }} von {{ events|length }} Ereignissen ausgewählt, davon bei Clients {{ chosen_clients.values()|select|list|length }} – ändern</summary>
+        <div class="fold-body">
+          <p class="help mt-0">Server und Clients getrennt wählen: Häkchen bei „Clients“ weg, dann meldet {{ label }} das Ereignis nur noch für Server. Dass ein Client aus ist, wird nie gemeldet.</p>
+          <table class="ev-table keep-table">
+            <tr><th>Ereignis</th><th>Server</th><th>Clients</th></tr>
+            <tr><td class="muted">alle an oder aus</td>
+              {% for c in ('s', 'c') %}<td><button type="button" class="small secondary" onclick="var l=[].slice.call(document.querySelectorAll('#chform .ev-{{ c }}')),on=l.some(function(x){return !x.checked});l.forEach(function(x){x.checked=on})">alle</button></td>{% endfor %}</tr>
+            {% for key, (elabel, default) in events.items() %}
+            <tr><td>{{ elabel }}{% if SEVERITY.get(key) == 'critical' %} <span class="badge crit">kritisch</span>{% endif %}</td>
+              {% set only = key in CLIENT_ONLY %}
+              <td>{% if only %}<span class="muted">–</span>{% else %}<input type="checkbox" class="ev-s" name="ev_{{ key }}" value="1" {{ 'checked' if chosen.get(key) }} aria-label="{{ elabel }}: Server">{% endif %}</td>
+              <td>{% if only %}<input type="checkbox" class="ev-c" name="ev_{{ key }}" value="1" {{ 'checked' if chosen.get(key) }} aria-label="{{ elabel }}: Clients">{% elif key in CLIENT_EVENTS %}<input type="checkbox" class="ev-c" name="evc_{{ key }}" value="1" {{ 'checked' if chosen_clients.get(key) }} aria-label="{{ elabel }}: Clients">{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+            {% endfor %}
+          </table></div></details></div>
     </div>
 
     <div class="form-sec">Einschalten</div>

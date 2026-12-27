@@ -72,6 +72,8 @@ Nichts davon wird in die Maschine geschrieben: Neue Maschinen und geänderte Reg
 
 Der **Patch-Bericht** weist Server und Clients getrennt aus (Erfüllungsgrad je Rolle, im PDF je eine Tabelle, im CSV die Spalte „Rolle“) oder zeigt nur eine Rolle (`?role=server|client`, im Zeitplan „Patch-Bericht“ über die Rollenauswahl).
 
+**Meldungen nur für Server:** Unter *Verwaltung → Benachrichtigungen → Dienst → Was wird gemeldet?* hat jedes Ereignis je ein Häkchen für Server und Clients. So meldet ein Dienst z. B. „Festplatte fast voll“ nur bei Servern. Dass ein Client aus ist oder sich nicht meldet, löst nie „Host meldet sich nicht mehr“ aus. API: `client_events` je Kanal in `PUT /api/v1/settings/notify`.
+
 **Neustart-Hinweis unter Linux:** Vor einem Neustart mit Vorwarnung bekommen grafisch angemeldete Benutzer (GNOME, KDE … über systemd-logind) eine Desktop-Benachrichtigung („Neustart in N Minuten – bitte Arbeit speichern“, braucht `notify-send`, Paket `libnotify-bin` bzw. `libnotify`); Terminals bekommen weiterhin die Meldung von `shutdown`.
 
 ## Clients aufnehmen

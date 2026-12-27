@@ -177,6 +177,7 @@ def _back(back: str, cluster_id: int, vmid: int) -> str:
 def vms_page(request: Request, q: str = "", stage: str = "", user: str = Depends(require_web_user),
              db: Database = Depends(get_db)):
     rows = vms.list_vms(db)
+    capacity = vms.capacity(db, rows)                       # immer über alle VMs, unabhängig von Suche und Filter
     stages = sorted({r["stage"] for r in rows if not r["template"]}, key=list(proxmox.STAGES).index)
     if stage in proxmox.STAGES:
         rows = [r for r in rows if r["stage"] == stage]
@@ -185,7 +186,7 @@ def vms_page(request: Request, q: str = "", stage: str = "", user: str = Depends
         rows = [r for r in rows if ql in (r["name"] or "").lower() or ql in (r["hostname"] or "").lower()
                 or ql == str(r["vmid"]) or ql in (r["node"] or "").lower()]
     errors = {c["name"]: db.get_setting(f"pve_sync_error_{c['id']}") for c in proxmox.list_clusters(db)}
-    return render(request, "vms.html", vms=rows, q=q, stage=stage, stages=stages, has_clusters=bool(errors),
+    return render(request, "vms.html", vms=rows, capacity=capacity, q=q, stage=stage, stages=stages, has_clusters=bool(errors),
                   now_ts=int(time.time()),
                   errors={k: v for k, v in errors.items() if v},
                   last_sync=int(db.get_setting("pve_last_sync") or 0), ACTIONS=vms.ACTIONS)

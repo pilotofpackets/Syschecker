@@ -1,4 +1,8 @@
 [
+ "· Swap {0} %",
+ "#chform .ev-{0}",
+ "{0}: Clients",
+ "{0}: Server",
  "#hosts tbody tr, #agentless .rl-row",
  "Ping {0} ms",
  "/addresses?network={network}",

@@ -1,5 +1,9 @@
 {
  "patterns": {
+  "nicht gestartet: Arbeitsspeicher der laufenden VMs auf {0} ist nicht lesbar ({1})": "not started: memory of the running VMs on {0} cannot be read ({1})",
+  "nicht gestartet: {0} hat {1} Arbeitsspeicher, die laufenden VMs dürfen zusammen schon {2} nutzen, die Test-VM bräuchte noch {3} – sonst könnten laufende VMs beendet werden": "not started: {0} has {1} of memory, the running VMs may already use {2} in total, the test VM would need another {3} – otherwise running VMs could be ended",
+  "Node {0}: Arbeitsspeicher überbucht – laufende VMs dürfen zusammen {1} nutzen, vorhanden sind {2}": "Node {0}: memory overbooked – running VMs may use {1} in total, {2} is available",
+  "{0} von {1}": "{0} of {1}",
   "Gespeichert: {0} übernommen, {1} herausgenommen": "Saved: {0} taken over, {1} taken out",
   "ohne Agent, davon ausgefallen: {0}": "without agent, of these down: {0}",
   "Gleichzeitig lief in syschecker: {0}": "Running in syschecker at the same time: {0}",
@@ -1607,6 +1611,13 @@
   "Nur den syschecker-Agent auf diesem Node auf {0} aktualisieren (signiert)? Das System selbst bleibt unverändert.": "Update only the syschecker agent on this node to {0} (signed)? The system itself stays unchanged."
  },
  "strings": {
+  "RAM genutzt": "RAM used",
+  ", und der Swap ist voll: Linux kann jederzeit eine VM beenden": ", and swap is full: Linux can end a VM at any time",
+  "Arbeitsspeicher (Byte) und Kerne je Node und gesamt: von laufenden VMs genutzt, an sie vergeben, vorhanden.": "Memory (bytes) and cores per node and in total: used by running VMs, assigned to them, available.",
+  "Kerne vergeben": "Cores assigned",
+  "RAM vergeben": "RAM assigned",
+  "VM läuft|VMs laufen": "VM running|VMs running",
+  "Teiländerung, z. B. {\"email\": {\"enabled\": true, \"host\": \"smtp.firma.lan\", \"password\": \"…\", \"events\": {\"offline\": true}}, \"slack\": {\"webhook_url\": \"https://hooks…\"}, \"route_mode\": \"both\"}. Je Kanal gilt events für Server und Allgemeines, client_events für Meldungen von Clients (ohne eigene Auswahl wie events), z. B. {\"email\": {\"client_events\": {\"disk_full\": false}}}. Weitere Kanäle: teams (webhook_url), matrix (homeserver, room_id, access_token), telegram (bot_token, chat_id, api_url), ntfy (server, topic, token), webhook (url, secret) – je mit enabled und events. Einschalten geht erst, wenn die Pflichtfelder gesetzt sind; Geheimnisse werden nie zurückgegeben (<feld>_set).": "Partial change, e.g. {\"email\": {\"enabled\": true, \"host\": \"smtp.corp.lan\", \"password\": \"…\", \"events\": {\"offline\": true}}, \"slack\": {\"webhook_url\": \"https://hooks…\"}, \"route_mode\": \"both\"}. Per channel, events applies to servers and general messages, client_events to messages from clients (without its own selection the same as events), e.g. {\"email\": {\"client_events\": {\"disk_full\": false}}}. Further channels: teams (webhook_url), matrix (homeserver, room_id, access_token), telegram (bot_token, chat_id, api_url), ntfy (server, topic, token), webhook (url, secret) – each with enabled and events. Enabling only works once the required fields are set; secrets are never returned (<field>_set).",
   " läuft wieder": " is running again",
   " wieder erreichbar": " reachable again",
   "Herausnehmen": "Take out",
@@ -5728,6 +5739,18 @@
   "Je Empfänger eine Anfrage nach deiner Vorlage. Platzhalter: <code>{to}</code> (Nummer bzw. Gruppenname), <code>{text}</code> (Meldung, kurz und ohne Emoji, höchstens 300 Zeichen), <code>{subject}</code>, <code>{key}</code> (das geheime Feld – nie Schlüssel direkt in Adresse oder Inhalt schreiben). In der Adresse und in Formular-Inhalten werden sie URL-kodiert, in JSON passend maskiert. Erfolg: HTTP 2xx und keine Antwort, die mit <code>ERROR</code> beginnt.<br><br><strong>Beispiele</strong> – eigenes Gateway mit JSON: Adresse <code>https://sms.example.org/send</code>, Header <code>Authorization: Bearer {key}</code>, Inhalt <code>{\"to\": \"{to}\", \"text\": \"{text}\", \"truncate\": true}</code> (für Empfängergruppen des Gateways <code>\"group\": \"{to}\"</code>). · Teltonika-Router: Methode GET, Adresse <code>http://192.168.1.1/cgi-bin/sms_send?username=admin&amp;password={key}&amp;number={to}&amp;text={text}</code>. · Formular-Gateway: Inhalt <code>to={to}&amp;message={text}&amp;apikey={key}</code>. Ohne eigene Auswahl gehen nur <strong>kritische</strong> Ereignisse per SMS. Mit „Testnachricht senden“ ausprobieren – Fehlertexte des Gateways stehen im Versandprotokoll.": "One request per recipient, following your template. Placeholders: <code>{to}</code> (number or group name), <code>{text}</code> (the message, short and without emoji, at most 300 characters), <code>{subject}</code>, <code>{key}</code> (the secret field – never write keys directly into the address or body). In the address and in form bodies they are URL-encoded, in JSON escaped as needed. Success: HTTP 2xx and no answer starting with <code>ERROR</code>.<br><br><strong>Examples</strong> – own gateway with JSON: address <code>https://sms.example.org/send</code>, header <code>Authorization: Bearer {key}</code>, body <code>{\"to\": \"{to}\", \"text\": \"{text}\", \"truncate\": true}</code> (for recipient groups of the gateway <code>\"group\": \"{to}\"</code>). · Teltonika router: method GET, address <code>http://192.168.1.1/cgi-bin/sms_send?username=admin&amp;password={key}&amp;number={to}&amp;text={text}</code>. · Form gateway: body <code>to={to}&amp;message={text}&amp;apikey={key}</code>. Without a selection of its own only <strong>critical</strong> events go out by SMS. Try it with “Send test message” – error texts of the gateway are in the delivery log."
  },
  "html": {
+  "Gesamt": "Total",
+  "[[0]]überbucht[[1]] Die laufenden VMs dürfen zusammen mehr Arbeitsspeicher nutzen, als da ist. Wird er knapp, beendet Linux eine VM. Abhilfe: RAM der VMs verkleinern, VMs ausschalten oder RAM nachrüsten.": "[[0]]overbooked[[1]] The running VMs may use more memory in total than there is. When it runs out, Linux ends a VM. Remedy: reduce the RAM of the VMs, switch VMs off or add RAM.",
+  "Alle laufenden VMs und Container, unabhängig von der Suche.": "All running VMs and containers, regardless of the search.",
+  "Arbeitsspeicher und Kerne": "Memory and cores",
+  "Wie viel vorhanden ist, steht nach der nächsten Prüfung der Proxmox-Umgebung hier.": "How much is available appears here after the next check of the Proxmox environment.",
+  "an laufende VMs vergeben: {0}": "assigned to running VMs: {0}",
+  "Für welche Maschinen": "For which machines",
+  "Gilt für Meldungen von Clients. Dass ein Client aus ist, wird nie gemeldet.": "Applies to messages from clients. A client being off is never reported.",
+  "Server und Clients getrennt wählen: Häkchen bei „Clients“ weg, dann meldet {0} das Ereignis nur noch für Server. Dass ein Client aus ist, wird nie gemeldet.": "Choose servers and clients separately: clear the box under “Clients” and {0} reports the event for servers only. A client being off is never reported.",
+  "[[0]]Server und Allgemeines[[1]][[2]]Clients[[3]]": "[[0]]Servers and general[[1]][[2]]Clients[[3]]",
+  "alle an oder aus": "all on or off",
+  "{0} von {1} Ereignissen ausgewählt, davon bei Clients {2} – ändern": "{0} of {1} events selected, {2} of them for clients – change",
   "Ausgewählte VMs stehen in der Serverliste – mit Status, Ping und Backup aus Proxmox. An den VMs selbst ändert sich nichts. Updates und Sicherheitslücken sieht syschecker nur mit Agent.": "Selected VMs appear in the server list – with status, ping and backup from Proxmox. Nothing changes on the VMs themselves. syschecker only sees updates and vulnerabilities with an agent.",
   "Auswählen": "Select",
   "Geht sie unerwartet aus, kommt in beiden Fällen eine Meldung.": "If it stops unexpectedly, you are notified either way.",

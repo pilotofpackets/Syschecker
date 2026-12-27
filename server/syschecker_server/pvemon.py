@@ -131,6 +131,8 @@ def collect(client) -> dict:
             mem = st.get("memory") or {}
             if mem.get("total"):
                 node["mem"], node["maxmem"] = int(mem.get("used") or 0), int(mem["total"])
+            swap = st.get("swap") or {}
+            node["swap"], node["maxswap"] = int(swap.get("used") or 0), int(swap.get("total") or 0)
             upd = _try(lambda: client.request("GET", f"/nodes/{quote(name)}/apt/update"))
             node["updates"] = len(upd) if isinstance(upd, list) else None
             items = sorted((_update(u) for u in upd if isinstance(u, dict)), key=lambda u: (
@@ -171,7 +173,11 @@ def collect(client) -> dict:
     mark_same_fs(data["storages"])
     # Templates: kaputte (ohne Systemplatte bzw. Cloud-Init-Laufwerk) früh melden, nicht erst beim Klonen
     data["templates"] = []
-    for r in _try(lambda: client.request("GET", "/cluster/resources?type=vm"), []) or []:
+    machines = _try(lambda: client.request("GET", "/cluster/resources?type=vm"), []) or []
+    for node in data["nodes"]:                     # so viel RAM dürfen die laufenden VMs und Container zusammen nutzen
+        node["mem_assigned"] = sum(int(r.get("maxmem") or 0) for r in machines
+                                   if r.get("node") == node["node"] and r.get("status") == "running")
+    for r in machines:
         if not r.get("template") or r.get("type") not in (None, "qemu"):
             continue
         vmid, node = int(r.get("vmid") or 0), str(r.get("node") or "")
@@ -218,6 +224,10 @@ def mark_same_fs(storages: list[dict]) -> None:
                 m["same_fs"] = primary["storage"]
 
 
+def gib(n: float) -> str:
+    return f"{n / 1024 ** 3:.0f} GB"
+
+
 def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | None = None) -> list[dict]:
     """Rohdaten -> Probleme [{key, severity, message}] (stabile Schlüssel für Meldungen)."""
     at = at or time.time()
@@ -232,6 +242,13 @@ def evaluate(data: dict, cfg: dict, forecasts: dict | None = None, at: float | N
             continue
         if n["maxmem"] and n["mem"] / n["maxmem"] * 100 >= cfg["mem_warn"]:
             add(f"node:{name}:mem", "warning", f"Node {name}: Arbeitsspeicher zu {n['mem'] / n['maxmem'] * 100:.0f} % belegt")
+        over = n["maxmem"] and (n.get("mem_assigned") or 0) > n["maxmem"]
+        if over:                                    # mehr versprochen als da ist: Linux beendet im Ernstfall eine VM
+            full = n.get("maxswap") and n["swap"] >= n["maxswap"] * 0.9
+            add(f"node:{name}:overbooked", "critical" if full else "warning",
+                f"Node {name}: Arbeitsspeicher überbucht – laufende VMs dürfen zusammen {gib(n['mem_assigned'])} nutzen, "
+                f"vorhanden sind {gib(n['maxmem'])}" + (", und der Swap ist voll: Linux kann jederzeit eine VM beenden"
+                                                        if full else ""))
         if n.get("load") is not None and n["maxcpu"] and n["load"] > n["maxcpu"] * cfg["load_factor"]:
             add(f"node:{name}:load", "warning", f"Node {name}: hohe Last {n['load']:.1f} bei {n['maxcpu']} CPUs")
         if n.get("updates"):

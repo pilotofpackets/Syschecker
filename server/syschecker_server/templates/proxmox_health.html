@@ -59,7 +59,7 @@
       {% if n.online %}
       <div class="pve-meters">
         <div><div class="pve-ml"><span>CPU</span><span>{{ cpu }} % <span class="muted">von {{ n.maxcpu }}</span></span></div><div class="meter {{ 'crit' if cpu >= 90 else 'warn' if cpu >= 75 else 'ok' }}"><i style="width:{{ cpu }}%"></i></div></div>
-        <div><div class="pve-ml"><span>RAM</span><span>{{ mem }} % <span class="muted">{{ n.mem|bytes }} / {{ n.maxmem|bytes }}</span></span></div><div class="meter {{ 'crit' if mem >= 95 else 'warn' if mem >= cfg.mem_warn else 'ok' }}"><i style="width:{{ mem }}%"></i></div></div>
+        <div><div class="pve-ml"><span>RAM</span><span>{{ mem }} % <span class="muted">{{ n.mem|bytes }} / {{ n.maxmem|bytes }}</span></span></div><div class="meter {{ 'crit' if mem >= 95 else 'warn' if mem >= cfg.mem_warn else 'ok' }}"><i style="width:{{ mem }}%"></i></div>{% if n.mem_assigned %}<div class="muted fs-sm">an laufende VMs vergeben: {{ n.mem_assigned|bytes }}{% if n.maxswap %} · Swap {{ (n.swap / n.maxswap * 100)|round|int }} %{% endif %}</div>{% endif %}</div>
       </div>
       <dl class="sched-facts">
         <dt>Last</dt><dd>{{ '%.2f'|format(n.load) if n.load is not none else '–' }}</dd>

@@ -286,6 +286,12 @@ def snapshot_cleanup(user: str = Depends(api_role("viewer")), db: Database = Dep
     return snapaudit.fleet(db)
 
 
+@router.get("/proxmox/capacity")
+def get_capacity(user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
+    """Arbeitsspeicher (Byte) und Kerne je Node und gesamt: von laufenden VMs genutzt, an sie vergeben, vorhanden."""
+    return vms.capacity(db, vms.list_vms(db))
+
+
 @router.get("/proxmox/vms")
 def list_vms(q: str = "", cluster_id: int = 0, status: str = "", template: bool | None = None, host_id: str = "",
              user: str = Depends(api_role("viewer")), db: Database = Depends(get_db)):
