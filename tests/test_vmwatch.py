@@ -185,6 +185,6 @@ def test_capacity_at_the_bottom_of_the_vm_page(app, web, api, pve):
     assert 'id="auslastung"' in page and "nach der nächsten Prüfung" in page       # Größe des Nodes noch unbekannt
     pvemon.check_cluster(db, proxmox.list_clusters(db)[0])
     page = web.get("/vms?q=gibtsnicht").text.split('id="auslastung"')[1]
-    assert "6.0 GB von 32.0 GB" in page and "40.0 GB von 32.0 GB" in page and "125 %" in page and "überbucht" in page
+    assert "6.0 GB / 32.0 GB" in page and "40.0 GB / 32.0 GB" in page and "125 %" in page and "überbucht" in page
     t = api.get("/api/v1/proxmox/capacity").json()["total"]
     assert (t["mem_used"], t["mem_assigned"], t["mem_total"]) == (6 << 30, 40 << 30, 32 << 30) and t["running"] == 1

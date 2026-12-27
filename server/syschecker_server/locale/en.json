@@ -3,7 +3,6 @@
   "nicht gestartet: Arbeitsspeicher der laufenden VMs auf {0} ist nicht lesbar ({1})": "not started: memory of the running VMs on {0} cannot be read ({1})",
   "nicht gestartet: {0} hat {1} Arbeitsspeicher, die laufenden VMs dürfen zusammen schon {2} nutzen, die Test-VM bräuchte noch {3} – sonst könnten laufende VMs beendet werden": "not started: {0} has {1} of memory, the running VMs may already use {2} in total, the test VM would need another {3} – otherwise running VMs could be ended",
   "Node {0}: Arbeitsspeicher überbucht – laufende VMs dürfen zusammen {1} nutzen, vorhanden sind {2}": "Node {0}: memory overbooked – running VMs may use {1} in total, {2} is available",
-  "{0} von {1}": "{0} of {1}",
   "Gespeichert: {0} übernommen, {1} herausgenommen": "Saved: {0} taken over, {1} taken out",
   "ohne Agent, davon ausgefallen: {0}": "without agent, of these down: {0}",
   "Gleichzeitig lief in syschecker: {0}": "Running in syschecker at the same time: {0}",
@@ -10144,7 +10143,6 @@
   "{0} verschiedene": "{0} different",
   "{0} verwenden": "use {0}",
   "{0} von": "{0} of",
-  "{0} von {1}": "{0} of {1}",
   "{0} von {1} ({2} %)": "{0} of {1} ({2} %)",
   "{0} von {1} Ereignissen ausgewählt – ändern": "{0} of {1} events selected – change",
   "{0} von {1} Maschinen": "{0} of {1} machines",
@@ -10654,6 +10652,7 @@
   "✕ {0} {1} – Protokoll": "✕ {0} {1} – log",
   "＋ Einmal-Token": "＋ One-time token",
   "＋ Maschine": "＋ Machine",
-  "＋ QR-Code für ein Gerät": "＋ QR code for one device"
+  "＋ QR-Code für ein Gerät": "＋ QR code for one device",
+  "{0} von {1}": "{0} of {1}"
  }
 }
