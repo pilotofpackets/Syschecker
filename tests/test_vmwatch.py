@@ -285,3 +285,15 @@ def test_capacity_at_the_bottom_of_the_vm_page(app, web, api, pve):
     assert "6.0 GB / 32.0 GB" in page and "40.0 GB / 32.0 GB" in page and "125 %" in page and "überbucht" in page
     t = api.get("/api/v1/proxmox/capacity").json()["total"]
     assert (t["mem_used"], t["mem_assigned"], t["mem_total"]) == (6 << 30, 40 << 30, 32 << 30) and t["running"] == 1
+
+
+def test_auto_start_dialog_only_offers_own_vms(app, web, pve, monkeypatch):
+    """Benutzer mit Gruppen: fremde VMs stehen nicht im Fenster und bleiben beim Speichern unberührt."""
+    from syschecker_server import permissions
+    db = app.state.db
+    vms.sync_all(db)
+    vms.set_auto_start(db, proxmox.list_clusters(db)[0]["id"], 100, True)
+    monkeypatch.setattr(permissions, "allowed_ids", lambda *a, **k: set())
+    assert 'id="dlg-autostart"' not in web.get("/vms").text
+    web.post("/vms/auto-start", data={})
+    assert row(db)["auto_start"]

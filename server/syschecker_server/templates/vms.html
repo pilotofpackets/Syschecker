@@ -3,15 +3,15 @@
 {% block title %}VMs{% endblock %}
 {% block content %}
 {% call m.page_head('Virtuelle Maschinen', 'Alle VMs und Container der Proxmox-Umgebungen – Status jede Minute direkt von Proxmox, Snapshots und Backups alle 30 Minuten. Zuordnung zur Maschine über die MAC-Adresse.') %}
-  {% if has_clusters and machines_all and can('operator') %}<button type="button" class="secondary" data-open="dlg-autostart">Automatischer Start</button>{% endif %}
+  {% if has_clusters and startable and can('operator') %}<button type="button" class="secondary" data-open="dlg-autostart">Automatischer Start</button>{% endif %}
   {% if has_clusters and can('operator') %}<a class="btn secondary" href="/vm-templates">VM-Vorlagen</a>
   <form class="inline" method="post" action="/vms/sync"><button type="submit" class="secondary">↻ Jetzt abgleichen</button></form>{% endif %}
 {% endcall %}
-{% if machines_all and can('operator') %}
+{% if startable and can('operator') %}
 {% call m.drawer('dlg-autostart', 'Automatischer Start', 'VMs, die nach einem unerwarteten Ausfall wieder starten', action='/vms/auto-start') %}
   <p class="muted m-0">Einmal je Ausfall und nur, wenn auf dem Node genug Arbeitsspeicher frei ist. Über syschecker oder Proxmox ausgeschaltete VMs bleiben aus. Fährt jemand das Gastsystem selbst herunter, startet die VM wieder.</p>
   <div class="choices mt-12">
-    {% for v in machines_all %}<label class="choice"><input type="checkbox" name="vm" value="{{ v.cluster_id }}/{{ v.vmid }}" {{ 'checked' if v.auto_start }}>
+    {% for v in startable %}<label class="choice"><input type="checkbox" name="vm" value="{{ v.cluster_id }}/{{ v.vmid }}" {{ 'checked' if v.auto_start }}>
       <span><strong>{{ v.name or v.vmid }} ({{ v.vmid }})</strong><small>{{ v.cluster }} / {{ v.node }}</small></span></label>{% endfor %}
   </div>
 {% endcall %}

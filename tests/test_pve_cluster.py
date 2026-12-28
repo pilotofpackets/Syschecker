@@ -167,7 +167,8 @@ def test_stages(web, pve, app, api):
     vms.sync_all(app.state.db)
     listing = web.get("/vms").text
     assert "stage-dev" in listing and "Entwicklung</a>" not in listing          # nur eine Art -> kein Filter
-    assert "fremd01" in web.get("/vms?stage=dev").text and "fremd01" not in web.get("/vms?stage=prod").text
+    row = f'href="/vms/{proxmox.list_clusters(app.state.db)[0]["id"]}/100"'
+    assert row in web.get("/vms?stage=dev").text and row not in web.get("/vms?stage=prod").text
     assert "pve2 (Entwicklung)" in web.get("/plans/new").text
     c = api.get(f"/api/v1/proxmox/clusters/{cid}").json()
     assert c["stage"] == "test" and c["stage_label"] == "Test"

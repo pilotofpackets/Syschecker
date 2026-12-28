@@ -169,6 +169,13 @@ def _require_vm(db: Database, user: str, cluster_id: int, vmid: int) -> None:
         raise HTTPException(status_code=403, detail="Diese VM gehört zu keinem Host deiner Gruppen")
 
 
+def _startable(db: Database, user: str, rows: list[dict]) -> list[dict]:
+    """VMs, für die dieser Benutzer den automatischen Start einstellen darf (mit Gruppen: nur die eigenen Hosts)."""
+    from .permissions import allowed_ids
+    ids = allowed_ids(db, user)
+    return [v for v in rows if not v["template"] and (ids is None or v["host_id"] in ids)]
+
+
 def _back(back: str, cluster_id: int, vmid: int) -> str:
     return local_path(back, f"/vms/{cluster_id}/{vmid}")
 
@@ -177,7 +184,7 @@ def _back(back: str, cluster_id: int, vmid: int) -> str:
 def vms_page(request: Request, q: str = "", stage: str = "", user: str = Depends(require_web_user),
              db: Database = Depends(get_db)):
     rows = vms.list_vms(db)
-    machines_all = [r for r in rows if not r["template"]]
+    startable = _startable(db, user, rows)
     capacity = vms.capacity(db, rows)                       # immer über alle VMs, unabhängig von Suche und Filter
     stages = sorted({r["stage"] for r in rows if not r["template"]}, key=list(proxmox.STAGES).index)
     if stage in proxmox.STAGES:
@@ -187,8 +194,8 @@ def vms_page(request: Request, q: str = "", stage: str = "", user: str = Depends
         rows = [r for r in rows if ql in (r["name"] or "").lower() or ql in (r["hostname"] or "").lower()
                 or ql == str(r["vmid"]) or ql in (r["node"] or "").lower()]
     errors = {c["name"]: db.get_setting(f"pve_sync_error_{c['id']}") for c in proxmox.list_clusters(db)}
-    return render(request, "vms.html", vms=rows, capacity=capacity, machines_all=machines_all, q=q, stage=stage, stages=stages, has_clusters=bool(errors),
-                  now_ts=int(time.time()),
+    return render(request, "vms.html", vms=rows, capacity=capacity, startable=startable, q=q, stage=stage, stages=stages,
+                  has_clusters=bool(errors), now_ts=int(time.time()),
                   errors={k: v for k, v in errors.items() if v},
                   last_sync=int(db.get_setting("pve_last_sync") or 0), ACTIONS=vms.ACTIONS)
 
@@ -212,10 +219,9 @@ def vm_set_ip(cluster_id: int, vmid: int, ip: str = Form(""), user: str = Depend
 async def vms_auto_start(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     """Auswahl, welche VMs nach einem unerwarteten Ausfall automatisch wieder starten."""
     chosen = set((await request.form()).getlist("vm"))
-    for v in vms.list_vms(db):
+    for v in _startable(db, user, vms.list_vms(db)):
         on = f"{v['cluster_id']}/{v['vmid']}" in chosen
-        if not v["template"] and on != bool(v["auto_start"]):
-            _require_vm(db, user, v["cluster_id"], v["vmid"])
+        if on != bool(v["auto_start"]):
             vms.set_auto_start(db, v["cluster_id"], v["vmid"], on)
             db.audit(user, "vm.auto_start", f"{v['cluster']}/{v['vmid']} {v['name']}: {'an' if on else 'aus'}")
     return redirect("/vms", msg="Gespeichert")
