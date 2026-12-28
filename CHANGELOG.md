@@ -7,7 +7,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
-Linux-Agent 0.11.38.
+## [0.17.3] – 2026-12-28
+
+Linux-Agent 0.11.38. **Nach dem Update:** auf den Linux-Servern *Nur den Agent aktualisieren*, auch auf den Proxmox-Nodes.
 
 ### Neu
 - **Alarm, wenn eine VM plötzlich aus ist** („VM läuft unerwartet nicht mehr“, kritisch): auch für VMs ohne Agent und
