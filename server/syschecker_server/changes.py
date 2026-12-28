@@ -105,6 +105,11 @@ def start(db: Database, title: str, note: str, actions: dict, hosts: list[dict],
                 item("users", db.create_job(host["id"], op["job"], op["params"], created_by=user, immediate=True), text)
             changes_pw = {op["name"]: op.get("ssh_password") for op in actions["users"]
                           if op.get("ssh_password") is not None or op["action"] in ("delete", "delete_home")}
+            if any(op["action"] == "unlock" for op in actions["users"]):      # Entsperren stellt den Stand davor her
+                from .accountops import lost_ssh
+                lost = lost_ssh(db, host["id"])
+                changes_pw.update({op["name"]: True for op in actions["users"]
+                                   if op["action"] == "unlock" and op["name"] in lost})
             if changes_pw:
                 last = db.one("SELECT params_json FROM jobs WHERE host_id = ? AND type = 'ssh_password' "
                               "AND status != 'cancelled' ORDER BY id DESC LIMIT 1", (host["id"],))

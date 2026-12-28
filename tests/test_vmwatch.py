@@ -95,9 +95,106 @@ def test_deliberate_stops_and_reboots_stay_quiet(app, pve, rec):
     assert [k for k, *_ in rec.sent] == ["vm_stopped"]
 
 
+def starts(pve):
+    return [c for c in pve.calls if c[1].endswith("/status/start")]
+
+
+def crash(db, pve, on=True):
+    """VM 100 lief und ist ohne Auftrag aus; danach zwei Abgleiche (erkennen, einordnen)."""
+    vms.sync_all(db)
+    cid = proxmox.list_clusters(db)[0]["id"]
+    if on:
+        vms.set_auto_start(db, cid, 100, True)
+    pve.vms[100]["status"] = "stopped"
+    vms.sync_all(db)
+    assert not starts(pve)                                              # erst einordnen, nie sofort
+    vms.sync_all(db)
+    return cid
+
+
+def test_auto_start_only_when_switched_on(app, pve, rec):
+    crash(app.state.db, pve, on=False)
+    assert not starts(pve) and "automatisch" not in rec.sent[0][2]
+
+
+def test_auto_start_once_and_visible(app, web, api, pve, rec):
+    db = app.state.db
+    cid = crash(db, pve)
+    assert len(starts(pve)) == 1 and pve.vms[100]["status"] == "running"
+    assert [k for k, *_ in rec.sent] == ["vm_stopped"] and "automatisch wieder gestartet" in rec.sent[0][2]
+    t = db.one("SELECT * FROM tasks WHERE kind = 'vm_action'")
+    assert t["title"] == "VM 100 fremd01: automatisch starten" and t["status"] == "success"
+    assert t["created_by"] == "syschecker"
+    vms.sync_all(db)
+    assert rec.sent[-1][:2] == ("vm_running", "VM 100 fremd01 läuft wieder") and "Automatisch" in rec.sent[-1][2]
+    assert "zuletzt" in web.get(f"/vms/{cid}/100").text.split("Automatischer Start")[1][:900]
+    # stürzt sie gleich wieder ab, wird sie nicht im Kreis gestartet
+    db.execute("UPDATE tasks SET finished_at = finished_at - 3600")
+    db.execute("UPDATE proxmox_vms SET auto_start_at = auto_start_at - 3600")
+    pve.vms[100]["status"] = "stopped"
+    for _ in range(4):
+        vms.sync_all(db)
+    assert len(starts(pve)) == 1 and rec.sent[-1][0] == "vm_stopped" and "6 Stunden" in rec.sent[-1][2]
+    assert api.get(f"/api/v1/proxmox/vms/{cid}/100").json()["auto_start"] is True
+
+
+def test_auto_start_not_after_a_deliberate_stop(app, pve, rec):
+    pve.task_list = [{"id": "100", "type": "qmstop", "user": "root@pam", "starttime": int(time.time())}]
+    crash(app.state.db, pve)
+    vms.sync_all(app.state.db)
+    assert not starts(pve) and not rec.sent
+
+
+def test_auto_start_waits_for_memory(app, pve, rec):
+    db = app.state.db
+    pve.node_status["mem"] = pve.node_status["maxmem"] - (1 << 30)
+    crash(db, pve)
+    vms.sync_all(db)
+    assert not starts(pve) and len(rec.sent) == 1 and "wartet auf Arbeitsspeicher" in rec.sent[0][2]
+    assert "wartet auf Arbeitsspeicher" in row(db)["auto_start_note"]
+    pve.node_status["mem"] = 8 << 30
+    pve.vms[101] = dict(pve.vms[100], name="neu", status="running", mem=1 << 30, maxmem=23 << 30, uptime=60)
+    vms.sync_all(db)                                                    # eben gestartete VM füllt ihren RAM erst noch
+    assert not starts(pve)
+    pve.vms[101]["uptime"] = 7200
+    vms.sync_all(db)
+    assert len(starts(pve)) == 1
+
+
+def test_auto_start_waits_for_lock_and_reports_failure(app, pve, rec, monkeypatch):
+    db = app.state.db
+    pve.vms[100]["config"]["lock"] = "backup"
+    crash(db, pve)
+    assert not starts(pve) and "gesperrt (backup)" in rec.sent[0][2]
+    del pve.vms[100]["config"]["lock"]
+
+    def broken(*a, **k):
+        raise proxmox.ProxmoxError("kein Platz")
+    monkeypatch.setattr(proxmox, "start_vm", broken)
+    vms.sync_all(db)
+    vms.sync_all(db)
+    assert len(rec.sent) == 2 and "Start fehlgeschlagen" in rec.sent[1][1] and "kein Platz" in rec.sent[1][2]
+    assert db.one("SELECT status FROM tasks WHERE kind = 'vm_action'")["status"] == "failed"
+
+
+def test_auto_start_can_be_chosen(app, web, api, pve):
+    db = app.state.db
+    vms.sync_all(db)
+    cid = proxmox.list_clusters(db)[0]["id"]
+    assert 'id="dlg-autostart"' in web.get("/vms").text
+    web.post("/vms/auto-start", data={"vm": [f"{cid}/100"]})
+    vms.sync_all(db)
+    assert row(db)["auto_start"]
+    web.post(f"/vms/{cid}/100/auto-start", data={"on": "0"})
+    assert not row(db)["auto_start"]
+    assert api.put(f"/api/v1/proxmox/vms/{cid}/100/auto-start", json={"enabled": True}).json() == {"auto_start": True}
+    web.post("/vms/auto-start", data={})
+    assert not row(db)["auto_start"]
+
+
 def test_restore_test_needs_free_memory(app, pve):
     db = app.state.db
-    p = make_plan(app)
+    p = dict(make_plan(app), restore_timeout=1)                         # sonst beobachtet er die Test-VM eine Minute
     pve.node_status["mem"] = pve.node_status["maxmem"] - (3 << 30)      # 3 GB frei, 2 GB nötig + 2 GB Reserve
     assert vmpolicy.run(db, p) == (0, 1)
     t = db.one("SELECT * FROM vm_restore_tests")

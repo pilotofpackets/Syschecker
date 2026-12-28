@@ -248,6 +248,7 @@ def _vm_out(vm: dict, detail: bool = False) -> dict:
     out["ping_alert"] = bool(out.get("ping_alert"))
     out["down_alert"] = bool(out.get("down_alert"))
     out["adopted"] = bool(out.get("adopted"))
+    out["auto_start"] = bool(out.get("auto_start"))
     out["ip"] = out.get("ip_manual") or out.get("ip_guest") or ""
     out["snapshots"] = [dict(s, auto=str(s.get("name") or "").startswith((safety.SNAP_PREFIX, safety.GUARD_PREFIX)))
                         for s in out.get("snapshots") or []]
@@ -621,6 +622,21 @@ def set_adopted(cluster_id: int, vmid: int, body: AdoptIn, user: str = Depends(a
     vms.set_adopted(db, cluster_id, vmid, body.adopted)
     db.audit(user, "vm.adopt" if body.adopted else "vm.release", f"{vm['cluster']}/{vmid} {vm['name']}")
     return {"adopted": body.adopted}
+
+
+class AutoStartIn(BaseModel):
+    enabled: bool = Field(..., description="true = nach einem unerwarteten Ausfall automatisch wieder starten")
+
+
+@router.put("/proxmox/vms/{cluster_id}/{vmid}/auto-start")
+def set_auto_start(cluster_id: int, vmid: int, body: AutoStartIn, user: str = Depends(api_role("operator")),
+                   db: Database = Depends(get_db)):
+    """Automatischer Start nach einem unerwarteten Ausfall: höchstens einmal je Ausfall, nur mit genug freiem
+    Arbeitsspeicher auf dem Node, nicht nach dem Ausschalten über syschecker oder Proxmox."""
+    vm = _vm_or_404(db, cluster_id, vmid, templates=False)
+    vms.set_auto_start(db, cluster_id, vmid, body.enabled)
+    db.audit(user, "vm.auto_start", f"{vm['cluster']}/{vmid} {vm['name']}: {'an' if body.enabled else 'aus'}")
+    return {"auto_start": body.enabled}
 
 
 @router.post("/proxmox/vms/{cluster_id}/{vmid}/guest")

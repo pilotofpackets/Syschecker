@@ -91,6 +91,7 @@ Windows (PowerShell-Agent), macOS (eigener Agent ohne Zusatzsoftware), iPhone/iP
   bei Fehlern.
 - **Änderungen** (NTP, DNS, Benutzer) für viele Hosts auf einmal. Benutzer sperren, entsperren und löschen geht
   direkt in der Kontenliste einer Maschine – auf Wunsch gleich auf allen Maschinen mit demselben Konto.
+  Nach dem Entsperren gilt alles wie vorher (Passwort, Gruppen, sudo, SSH-Freigabe).
 - **Alle Aktivitäten unter Jobs:** Agent-Aufträge **und** Server-Aufgaben (VM-Sicherung, Snapshots,
   Wiederherstellung, Umzug, Backup, Update, CIS-Inhalt laden) mit Status, Auslöser und Protokoll; abbrechen,
   Zeitüberschreitung erkennen, „erneut ausführen“; ein Fehlschlag gilt als erledigt, wenn die Wiederholung klappt –
@@ -155,6 +156,8 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
 
 - **Mehrere Umgebungen** (Standorte, Cluster), gekennzeichnet als Produktion, Test oder Entwicklung; Cluster mit
   Ausweich-Adressen, Cluster-CA, gepinnte Fingerprints.
+- **VMs automatisch wieder starten** nach einem unerwarteten Ausfall – je VM einschaltbar, einmal je Ausfall, nur mit genug
+  freiem Arbeitsspeicher.
 - **Alarm, wenn eine VM unerwartet aus ist** – auch ohne Agent; solche VMs lassen sich in die Serverliste übernehmen.
 - **VMs im Blick und steuern** – auch ohne Agent: Status, CPU, RAM, Disk, Node, Snapshots, Backups; starten,
   herunterfahren, neu starten, löschen, neu aufsetzen; Snapshots anlegen, löschen, zurücksetzen.

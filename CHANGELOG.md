@@ -7,6 +7,19 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **VMs automatisch wieder starten:** Geht eine VM unerwartet aus, startet syschecker sie wieder – nur für VMs, bei denen
+  es eingeschaltet ist (*Virtuelle Maschinen → Automatischer Start* oder auf der VM-Seite). Einmal je Ausfall, frühestens
+  6 Stunden nach dem letzten automatischen Start und nur mit genug freiem Arbeitsspeicher auf dem Node. Über syschecker
+  oder Proxmox ausgeschaltete VMs bleiben aus. Jeder Start steht unter *Jobs*, das Ergebnis in der Meldung.
+  API: `PUT /api/v1/proxmox/vms/{cluster_id}/{vmid}/auto-start`.
+
+### Behoben
+- **Entsperren stellt „SSH-Anmeldung mit Passwort“ wieder her:** Bis 0.17.2 entfernte das Sperren eines Benutzers auch
+  diese Freigabe, und nach dem Entsperren fehlte sie. Seit 0.17.3 bleibt sie beim Sperren erhalten; jetzt kommen auch die
+  früher verlorenen zurück – beim Entsperren von selbst, sonst mit einem Knopf im Reiter *Konten*.
+- **Benutzer bearbeiten** zeigt bei *sudo* und *SSH-Anmeldung mit Passwort* den jetzigen Stand statt nur „unverändert“.
+
 ## [0.17.3] – 2026-12-28
 
 Linux-Agent 0.11.38. **Nach dem Update:** auf den Linux-Servern *Nur den Agent aktualisieren*, auch auf den Proxmox-Nodes.

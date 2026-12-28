@@ -61,6 +61,10 @@ def change_new(request: Request, host_id: str = "", user_name: str = "", op: str
                      "groups": groups_, "groups_mode": "exact" if row else "add",
                      "existing_keys": json.loads(row.get("ssh_keys") or "[]") if row else [], "shell": "",
                      "sudo": ""}]
+        if row:                                      # „unverändert“ zeigt den Stand, sonst liest es sich wie „aus“
+            from .accountops import ssh_password_allowed
+            user_ops[0].update(now_sudo=bool(row.get("admin")),
+                               now_ssh=ssh_password_allowed(db, db.get_host(host_id) or {"id": host_id}, user_name))
         form = {"do_users": "1", "title": f"Benutzer {user_name}: {hostplan.USER_ACTIONS.get(op, op)}"}
     return render(request, "changes.html", items=changes.list_changes(db), describe=changes.describe, new=True,
                   **_form_ctx(db, user, selected=[host_id] if host_id else [], form=form, user_ops=user_ops or [{}]))

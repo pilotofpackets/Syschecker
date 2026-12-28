@@ -156,6 +156,7 @@ Own area with explanations in plain language. [security.md](security.md)
 - **Several environments** (sites, clusters), marked as production, test or development; clusters with fallback
   addresses, cluster CA, pinned fingerprints.
 - **Alert when a VM is unexpectedly off** – also without an agent; such VMs can be taken over into the server list.
+- **Start VMs again automatically** after an unexpected outage – per VM, once per outage, only with enough free memory.
 - **Watch and control VMs** – also without an agent: status, CPU, RAM, disk, node, snapshots, backups; start, shut
   down, reboot, delete, rebuild; create, delete and roll back snapshots.
 - **Safety net:** snapshot before every update (waits while the VM is locked), backup before rebuilding, automatic

@@ -1528,6 +1528,9 @@ class Database:
         ("proxmox_vms", "adopted", "INTEGER NOT NULL DEFAULT 0"),     # ohne Agent in der Serverliste geführt
         ("proxmox_vms", "down_since", "INTEGER"),                    # lief und ist seitdem aus (vmwatch.py)
         ("proxmox_vms", "down_alert", "INTEGER NOT NULL DEFAULT 0"),  # 1 = unerwartet, gemeldet
+        ("proxmox_vms", "auto_start", "INTEGER NOT NULL DEFAULT 0"),  # 1 = nach unerwartetem Ausfall wieder starten
+        ("proxmox_vms", "auto_start_at", "INTEGER"),                 # letzter automatischer Start (auch gescheitert)
+        ("proxmox_vms", "auto_start_note", "TEXT NOT NULL DEFAULT ''"),  # Ergebnis bzw. worauf er wartet
         ("proxmox_vms", "down_note", "TEXT NOT NULL DEFAULT ''"),     # wer sie ausgeschaltet hat bzw. was gleichzeitig lief
         ("jobs", "note", "TEXT"),                     # Beschreibung (z. B. bei Fix-Entwürfen)       # Adresse, über die der Agent den Server erreicht
         ("hosts", "container_count", "INTEGER NOT NULL DEFAULT 0"),

@@ -102,6 +102,10 @@
     Der Agent prüft die neue SSH-Konfiguration vor dem Übernehmen; ist sie fehlerhaft, bleibt die alte aktiv.</p>
     {% if ssh_pw_job %}{% set p = ssh_pw_job.params %}<p class="fs-13">Zuletzt ({{ ssh_pw_job.created_at|dt }}, <span class="badge {{ 'ok' if ssh_pw_job.status == 'success' else 'crit' if ssh_pw_job.status == 'failed' else 'warn' }}">{{ ssh_pw_job.status }}</span>) {{ m.joblink(ssh_pw_job.id) }}
       {{ {'off': 'nur Schlüssel', 'all': 'Passwort für alle Benutzer', 'users': 'Passwort für ' ~ (p.users or [])|join(', ')}.get(p.mode, p.mode) }}</p>{% endif %}
+    {% if ssh_lost %}<div class="flash warn">Eine ältere syschecker-Version hat beim Sperren die Freigabe von {{ ssh_lost|join(', ') }} entfernt.
+      <form class="inline" method="post" action="/hosts/{{ host.id }}/ssh-password"><input type="hidden" name="mode" value="users">
+        {% for n in ((ssh_pw_job.params.users or []) if ssh_pw_job else []) + ssh_lost %}<input type="hidden" name="users" value="{{ n }}">{% endfor %}
+        <button type="submit" class="small">Freigabe wiederherstellen</button></form></div>{% endif %}
     <form method="post" action="/hosts/{{ host.id }}/ssh-password">
       <div style="display:flex;flex-direction:column;gap:6px">
         <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mode" value="users" checked> nur für diese Benutzer erlauben (empfohlen):</label>

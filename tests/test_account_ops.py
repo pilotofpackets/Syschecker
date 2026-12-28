@@ -120,3 +120,58 @@ def test_agent_reports_and_lifts_the_lock(tmp_path):
     calls.clear()
     agent.edit_user({"name": "carla", "groups": ["sudo"]}, str(tmp_path), run)      # selbst gesetztes Ablaufdatum bleibt
     assert ["usermod", "-e", "", "carla"] not in calls
+
+
+def _old_lock(db, hid, name, before, after):
+    """So liefen Sperren bis 0.17.2: die Freigabe „SSH mit Passwort“ ging im selben Vorgang verloren."""
+    db.create_job(hid, "ssh_password", {"mode": "users", "users": before})
+    _finish(db, hid)
+    cid = db.execute("INSERT INTO changes(title, created_at, created_by, actions_json) VALUES('Sperren', ?, 'admin', ?)",
+                     (int(time.time()), json.dumps({"users": [{"name": name, "action": "lock"}]}))).lastrowid
+    lock = db.create_job(hid, "user_remove", {"name": name, "mode": "lock"})
+    ssh = db.create_job(hid, "ssh_password", {"mode": "users", "users": after} if after else {"mode": "off"})
+    for job in (lock, ssh):
+        db.execute("INSERT INTO change_items(change_id, host_id, hostname, action, job_id) VALUES(?, ?, 'srv01', "
+                   "'users', ?)", (cid, hid, job))
+    _finish(db, hid)
+
+
+def test_unlock_gives_back_ssh_with_password(app, client, web):
+    db, ids = _setup(app, client)
+    hid = ids["srv01"]
+    _old_lock(db, hid, "anna", ["anna", "administrator"], ["administrator"])
+    assert accountops.lost_ssh(db, hid) == ["anna"]
+    web.post(f"/hosts/{hid}/account", data={"name": "anna", "op": "unlock"})
+    assert _jobs(db, hid)[-2][0] == "user_edit"
+    assert _jobs(db, hid)[-1] == ("ssh_password", {"mode": "users", "users": ["administrator", "anna"]})
+    assert accountops.lost_ssh(db, hid) == []
+
+
+def test_lost_ssh_can_be_restored_after_the_unlock(app, client, web):
+    db, ids = _setup(app, client)
+    hid = ids["srv01"]
+    _old_lock(db, hid, "anna", ["anna"], [])
+    page = web.get(f"/hosts/{hid}?tab=accounts").text
+    assert "Freigabe wiederherstellen" in page and "Freigabe von anna entfernt" in page
+    web.post(f"/hosts/{hid}/ssh-password", data={"mode": "users", "users": ["anna"]})
+    assert _jobs(db, hid)[-1] == ("ssh_password", {"mode": "users", "users": ["anna"]})
+    assert "Freigabe wiederherstellen" not in web.get(f"/hosts/{hid}?tab=accounts").text
+
+
+def test_a_later_choice_by_hand_wins(app, client):
+    db, ids = _setup(app, client)
+    hid = ids["srv01"]
+    _old_lock(db, hid, "anna", ["anna", "administrator"], ["administrator"])
+    db.create_job(hid, "ssh_password", {"mode": "users", "users": ["administrator"]})
+    assert accountops.lost_ssh(db, hid) == []
+
+
+def test_edit_form_names_the_current_state(app, client, web):
+    db, ids = _setup(app, client)
+    hid = ids["srv01"]
+    db.execute("UPDATE host_users SET admin = 1 WHERE host_id = ? AND name = 'anna'", (hid,))
+    db.create_job(hid, "ssh_password", {"mode": "users", "users": ["anna"]})
+    page = web.get(f"/changes/new?host_id={hid}&user_name=anna&op=edit").text
+    assert "unverändert (jetzt: ja)" in page and "unverändert (jetzt: erlaubt)" in page
+    page = web.get(f"/changes/new?host_id={hid}&user_name=administrator&op=edit").text
+    assert "unverändert (jetzt: nein)" in page and "unverändert (jetzt: erlaubt)" not in page

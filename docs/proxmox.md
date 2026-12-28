@@ -183,6 +183,15 @@ Alle Grenzwerte stellen Admins unten auf der Seite ein (oder per `PUT /api/v1/pr
 
 **VM plötzlich aus:** Lief eine VM eben noch und ist jetzt aus, prüft syschecker nach einer Minute den Grund. Hat syschecker sie ausgeschaltet oder steht in Proxmox eine Aufgabe zum Herunterfahren, gibt es keinen Alarm; auf der VM-Seite steht, wer es war. Sonst kommt die Meldung **„VM läuft unerwartet nicht mehr“** (kritisch), mit den Aufgaben, die syschecker zu der Zeit ausführte. Das gilt für alle VMs ohne Agent, auch ohne bekannte IP; bei Maschinen mit Agent meldet sich „Host meldet sich nicht mehr“. Läuft sie wieder, folgt eine Entwarnung. Ursache am Node nachsehen: `journalctl -k | grep -iE "oom|killed process"` zeigt, ob Linux die VM wegen zu wenig Arbeitsspeicher beendet hat.
 
+**Automatischer Start:** Auf Wunsch startet syschecker eine unerwartet ausgegangene VM wieder. Einschalten je VM unter *Virtuelle Maschinen → Automatischer Start* oder auf der VM-Seite; ohne Auswahl passiert nichts. Regeln:
+
+- nur nach einem **unerwarteten** Ausfall: Über syschecker oder Proxmox ausgeschaltete VMs bleiben aus. Fährt jemand das Gastsystem selbst herunter (z. B. `poweroff` in der VM), ist das von außen nicht zu unterscheiden – dann startet sie wieder.
+- **ein Versuch je Ausfall**, der nächste automatische Start derselben VM frühestens nach 6 Stunden.
+- nur wenn auf dem Node der zugewiesene Arbeitsspeicher der VM plus Reserve (2 GB bzw. 5 %) frei ist. Sonst wartet syschecker und startet sie, sobald Platz ist. Eben gestartete VMs zählen mit ihrem vollen Arbeitsspeicher.
+- nicht im Wartungsmodus, nicht während einer Aufgabe an der VM und nicht, solange sie in Proxmox gesperrt ist.
+
+Jeder Start steht unter *Jobs*; Meldung und VM-Seite nennen das Ergebnis oder worauf er wartet. War der ganze Node aus, startet Proxmox die VMs selbst, wenn dort *Beim Booten starten* gesetzt ist.
+
 **Ohne Agent in der Serverliste:** VMs, auf die kein Agent darf (Appliances, fremde Systeme), lassen sich übernehmen: *Server → Server aufnehmen → Ohne Agent* oder auf der VM-Seite unter „Zuordnung“. Sie stehen dann mit Status, Laufzeit, IP, Ping und letztem Backup in der Serverliste. An der VM ändert sich nichts; Updates und Sicherheitslücken sieht syschecker nur mit Agent. API: `PUT /api/v1/proxmox/vms/{cluster}/{vmid}/adopted` mit `{"adopted": true}`.
 
 **Meldungen:** neue Probleme und Verschlechterungen (Warnung → kritisch) lösen das Ereignis „Proxmox: Problem“ aus, behobene „Proxmox: Problem behoben“ – beide unter *Benachrichtigungen* wählbar. Beim allerersten Lauf nach dem Einrichten wird nichts gemeldet (der Ist-Zustand steht auf der Seite). Hinweise (Updates verfügbar) werden nur angezeigt. Das Dashboard zeigt die Zahl offener Proxmox-Probleme als Kachel.

@@ -50,6 +50,48 @@ def annotate(db: Database, rows: list[dict]) -> list[dict]:
     return rows
 
 
+def _ssh_jobs(db: Database, host_id: str) -> list[dict]:
+    """Aufträge „SSH-Anmeldung mit Passwort“, neuester zuerst – abgebrochene und gescheiterte zählen nicht."""
+    rows = db.query("SELECT id, params_json FROM jobs WHERE host_id = ? AND type = 'ssh_password' AND status NOT IN "
+                    "('cancelled', 'failed') ORDER BY id DESC LIMIT 50", (host_id,))
+    return [dict(json.loads(r["params_json"] or "{}"), id=r["id"]) for r in rows]
+
+
+def _desired_ssh(db: Database, host_id: str) -> list[str]:
+    from . import hostplan
+    host, row = db.get_host(host_id) or {}, db.plan_for_host(host_id)
+    return hostplan.ssh_password_users(db.get_profile(host.get("profile") or ""), row["plan"] if row else None)
+
+
+def lost_ssh(db: Database, host_id: str) -> list[str]:
+    """Benutzer, denen das *Sperren* die SSH-Anmeldung mit Passwort genommen hat (Versionen bis 0.17.2) und die sie
+    seitdem nicht zurückbekommen haben. Hat danach jemand die Freigaben von Hand gesetzt, gilt dessen Auswahl."""
+    lost: list[str] = []
+    jobs = _ssh_jobs(db, host_id)
+    for i, job in enumerate(jobs):
+        change = db.one("SELECT c.actions_json FROM change_items i JOIN changes c ON c.id = i.change_id "
+                        "WHERE i.job_id = ? AND i.host_id = ?", (job["id"], host_id))
+        locked = {u.get("name") for u in json.loads(change["actions_json"] or "{}").get("users") or []
+                  if u.get("action") == "lock"} if change else set()
+        if not locked:
+            break
+        before = jobs[i + 1].get("users") or [] if i + 1 < len(jobs) else _desired_ssh(db, host_id)
+        lost += [n for n in before if n in locked and n not in (job.get("users") or []) and n not in lost]
+    if not lost or jobs[0].get("mode") == "all":
+        return []
+    there = {r["name"] for r in db.query("SELECT name FROM host_users WHERE host_id = ?", (host_id,))}
+    return [n for n in lost if n in there and n not in (jobs[0].get("users") or [])]
+
+
+def ssh_password_allowed(db: Database, host: dict, name: str) -> bool | None:
+    """Darf sich der Benutzer per SSH mit Passwort anmelden? None = nicht bekannt."""
+    jobs = _ssh_jobs(db, host["id"])
+    if jobs and (jobs[0].get("mode") == "all" or name in (jobs[0].get("users") or [])):
+        return True
+    general = (((host.get("facts") or {}).get("hardening") or {}).get("sshd") or {}).get("passwordauthentication")
+    return {"yes": True, "no": False}.get(general)
+
+
 def elsewhere(db: Database, username: str, host_id: str, names: list[str]) -> dict[str, list[dict]]:
     """Wo gibt es dieselben Konten noch? Nur Linux-Maschinen, die der Benutzer steuern darf; nie Proxmox-Nodes."""
     from .permissions import allowed_hosts

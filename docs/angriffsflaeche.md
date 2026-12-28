@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**840 Routen**, davon 497 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 435 API · 348 Weboberfläche.
+**843 Routen**, davon 500 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 436 API · 350 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -355,6 +355,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}` | web | viewer |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/actions` | web | operator |
 | PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/adopted` | web | operator |
+| PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/auto-start` | web | operator |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/backup` | web | operator |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/guest` | web | operator |
 | PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/ip` | web | operator |
@@ -843,10 +844,12 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/vm-templates` | web | admin |
 | POST | `/vm-templates/{tid}/delete` | web | admin |
 | GET | `/vms` | web | viewer |
+| POST | `/vms/auto-start` | web | operator |
 | POST | `/vms/sync` | web | operator |
 | GET | `/vms/{cluster_id}/{vmid}` | web | viewer |
 | POST | `/vms/{cluster_id}/{vmid}/action` | web | operator |
 | POST | `/vms/{cluster_id}/{vmid}/adopt` | web | operator |
+| POST | `/vms/{cluster_id}/{vmid}/auto-start` | web | operator |
 | POST | `/vms/{cluster_id}/{vmid}/backup` | web | operator |
 | POST | `/vms/{cluster_id}/{vmid}/delete` | web | admin |
 | POST | `/vms/{cluster_id}/{vmid}/guest` | web | operator |

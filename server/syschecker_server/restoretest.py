@@ -136,12 +136,22 @@ def _memory(cfg: dict, vm: dict) -> int:
     return int(m.group()) * 1024 ** 2 if m else int(vm.get("maxmem") or 0)
 
 
+def node_memory(client, node: str) -> tuple[int, int, int]:
+    """Arbeitsspeicher eines Nodes in Byte: gesamt, frei, Reserve (bleibt immer frei). Unbekannt = (0, 0, 0)."""
+    mem = (client.request("GET", f"/nodes/{quote(node)}/status") or {}).get("memory") or {}
+    if not mem.get("total"):
+        return 0, 0, 0
+    total = int(mem["total"])
+    free = int(mem["available"]) if mem.get("available") else total - int(mem.get("used") or 0)
+    return total, max(0, free), max(RAM_RESERVE, total // 20)
+
+
 def _memory_short(client, node: str, need: int) -> str:
     """Fehlertext, wenn der Node für die Test-VM zu wenig Arbeitsspeicher hat – sonst ''. Ohne diese Prüfung könnte der
     Kernel des Nodes eine laufende VM beenden, um Platz zu schaffen (OOM-Killer). Es zählt, was gerade frei ist, und
     was die laufenden VMs zusammen nutzen dürfen: Bei einem überbuchten Node kann der freie Teil jederzeit weg sein."""
     try:
-        mem = (client.request("GET", f"/nodes/{quote(node)}/status") or {}).get("memory") or {}
+        total, free, reserve = node_memory(client, node)
     except proxmox.ProxmoxError as e:
         return f"nicht gestartet: freier Arbeitsspeicher von {node} ist nicht lesbar ({e})"
     try:
@@ -149,17 +159,14 @@ def _memory_short(client, node: str, need: int) -> str:
                        if r.get("node") == node and r.get("status") == "running")
     except proxmox.ProxmoxError as e:
         return f"nicht gestartet: Arbeitsspeicher der laufenden VMs auf {node} ist nicht lesbar ({e})"
-    if not mem.get("total") or not need:
+    if not total or not need:
         return ""
-    total = int(mem["total"])
-    free = int(mem["available"]) if mem.get("available") else total - int(mem.get("used") or 0)
-    reserve = max(RAM_RESERVE, total // 20)
     if assigned + need > total:
         return (f"nicht gestartet: {node} hat {_gb(total)} Arbeitsspeicher, die laufenden VMs dürfen zusammen schon "
                 f"{_gb(assigned)} nutzen, die Test-VM bräuchte noch {_gb(need)} – sonst könnten laufende VMs beendet werden")
     if free >= need + reserve:
         return ""
-    return (f"nicht gestartet: Die Test-VM braucht {_gb(need)} Arbeitsspeicher, auf {node} sind {_gb(max(0, free))} frei "
+    return (f"nicht gestartet: Die Test-VM braucht {_gb(need)} Arbeitsspeicher, auf {node} sind {_gb(free)} frei "
             f"(davon bleiben {_gb(reserve)} Reserve) – sonst könnten laufende VMs beendet werden")
 
 

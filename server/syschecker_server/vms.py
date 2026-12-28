@@ -377,6 +377,12 @@ def set_adopted(db: Database, cluster_id: int, vmid: int, on: bool) -> None:
                (1 if on else 0, cluster_id, vmid))
 
 
+def set_auto_start(db: Database, cluster_id: int, vmid: int, on: bool) -> None:
+    """Nach einem unerwarteten Ausfall automatisch wieder starten (vmwatch.py)."""
+    db.execute("UPDATE proxmox_vms SET auto_start = ?, auto_start_note = '' WHERE cluster_id = ? AND vmid = ? "
+               "AND template = 0", (1 if on else 0, cluster_id, vmid))
+
+
 def without_agent(rows: list[dict]) -> list[dict]:
     """Echte VMs ohne Agent, die sich in die Serverliste übernehmen lassen."""
     return [v for v in rows if not v["template"] and not v["host_id"] and not v.get("moved_to")]

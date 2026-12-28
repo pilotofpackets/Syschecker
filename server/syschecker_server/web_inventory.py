@@ -97,6 +97,7 @@ def host_inventory_context(db: Database, host: dict, tab: str) -> dict:
         if last:
             last["params"] = json.loads(last.get("params_json") or "{}")
         ctx["ssh_pw_job"] = last
+        ctx["ssh_lost"] = accountops.lost_ssh(db, hid)
     elif tab == "network":
         ctx["ports"] = db.query("SELECT * FROM listening_ports WHERE host_id = ? ORDER BY loopback, port", (hid,))
     return ctx

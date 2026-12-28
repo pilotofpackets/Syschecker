@@ -314,6 +314,19 @@ get **"VM unexpectedly stopped running"** (critical) with the tasks syschecker w
 VMs without an agent, even without a known IP; machines with an agent report "Host no longer reports". Once it runs
 again, an all-clear follows. To find the cause on the node: `journalctl -k | grep -iE "oom|killed process"`.
 
+**Automatic start:** if you want, syschecker starts a VM again after it went off unexpectedly. Switch it on per VM under
+*Virtual machines → Automatic start* or on the VM page; nothing happens without a selection. Rules:
+
+- only after an **unexpected** outage: VMs switched off via syschecker or Proxmox stay off. If someone shuts down the guest
+  itself (e.g. `poweroff` inside the VM), this cannot be told apart from outside – the VM starts again.
+- **one attempt per outage**, and the next automatic start of the same VM after 6 hours at the earliest.
+- only if the node has the VM's assigned memory plus a reserve (2 GB or 5 %) free. Otherwise syschecker waits and starts it
+  once there is room. VMs started a moment ago count with their full memory.
+- not in maintenance mode, not while a task works on the VM and not while it is locked in Proxmox.
+
+Every start is listed under *Jobs*; the message and the VM page show the result or what it is waiting for. If the whole
+node was down, Proxmox starts the VMs itself when *Start at boot* is set there.
+
 **Without agent in the server list:** VMs that must not run an agent (appliances, third-party systems) can be taken over:
 *Servers → Add server → Without agent*, or on the VM page under "Assignment". They then appear in the server list with
 status, uptime, IP, ping and last backup. Nothing changes on the VM; syschecker only sees updates and vulnerabilities with

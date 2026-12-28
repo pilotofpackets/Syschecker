@@ -7,8 +7,8 @@
     <label class="field">Aktion<select name="e{{ i }}_action">{% for k, v in USER_ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if k == (u.action or 'edit') }}>{{ v }}</option>{% endfor %}</select></label>
     <label class="field">Passwort (leer = unverändert)<input name="e{{ i }}_password" type="password" autocomplete="new-password" placeholder="mind. 8 Zeichen"></label>
     <label class="field">Shell<select name="e{{ i }}_shell"><option value="">unverändert (neu: /bin/bash)</option>{% for sh in SHELLS %}<option {{ 'selected' if u.shell == sh }}>{{ sh }}</option>{% endfor %}</select></label>
-    <label class="field">sudo / Admin<select name="e{{ i }}_sudo">{% for v, l in [('', 'unverändert (neu: nein)'), ('1', 'ja'), ('0', 'nein')] %}<option value="{{ v }}" {{ 'selected' if (u.sudo or '') == v }}>{{ l }}</option>{% endfor %}</select></label>
-    <label class="field">SSH-Anmeldung mit Passwort<select name="e{{ i }}_sshpw">{% for v, l in [('', 'unverändert'), ('on', 'erlauben'), ('off', 'nicht erlauben')] %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+    <label class="field">sudo / Admin<select name="e{{ i }}_sudo">{% for v, l in [('', 'unverändert (neu: nein)' if u.now_sudo is not defined else 'unverändert (jetzt: ja)' if u.now_sudo else 'unverändert (jetzt: nein)'), ('1', 'ja'), ('0', 'nein')] %}<option value="{{ v }}" {{ 'selected' if (u.sudo or '') == v }}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="field">SSH-Anmeldung mit Passwort<select name="e{{ i }}_sshpw">{% for v, l in [('', 'unverändert (jetzt: erlaubt)' if u.now_ssh else 'unverändert (jetzt: nicht erlaubt)' if u.now_ssh is false else 'unverändert'), ('on', 'erlauben'), ('off', 'nicht erlauben')] %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
   </div>
   <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="e{{ i }}_lockpw" value="1"> Passwort sperren (Anmeldung nur noch per SSH-Key)</label>
   <div class="fields mt-8">
