@@ -24,7 +24,7 @@ import re
 import urllib.request
 from datetime import date, datetime, time as dtime, timedelta
 
-from . import i18n, tlsctx
+from . import dates, i18n, tlsctx
 from .db import Database, has_role, now
 
 log = logging.getLogger("syschecker.oncall")
@@ -107,9 +107,9 @@ def save_config(db: Database, body: dict, actor: str) -> dict:
         anchor = str(body["anchor"] or "").strip()
         if anchor:
             try:
-                date.fromisoformat(anchor)
+                anchor = dates.parse_day(anchor)
             except ValueError:
-                raise ValueError("Beginn der Rotation als Datum JJJJ-MM-TT")
+                raise ValueError("Beginn der Rotation als Datum TT.MM.JJJJ")
         cfg["anchor"] = anchor
     if "steps" in body:
         steps = []

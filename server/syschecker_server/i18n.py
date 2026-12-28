@@ -42,7 +42,7 @@ IDENT_KEYS = frozenset({
     "team", "tag", "tags", "profile", "original", "os_id", "severity", "edition", "cluster", "node", "storage", "url",
     "email", "ip", "mac", "script", "command", "cmd", "unit", "service", "iface", "interface", "branch", "ref", "sha",
     "secret", "token", "prefix", "otpauth_uri", "recovery_codes", "params", "plan", "install", "facts", "language",
-    "raw", "csv", "repo", "clone_url", "remote", "version", "versions", "serial", "model", "vendor", "location",
+    "raw", "csv", "repo", "clone_url", "remote", "version", "versions", "serial", "model", "vendor", "supplier", "location",
     "contact", "kernel", "arch", "pkg_manager", "theme", "platform", "device_name", "apns_token", "events_enabled",
     "route_mode", "default_route", "upid", "snapname", "snapshot", "template", "target", "dest", "filename",
 })

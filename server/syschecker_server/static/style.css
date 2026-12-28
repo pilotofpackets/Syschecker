@@ -68,6 +68,10 @@ header .menu-logout:hover { background: var(--code-bg); }
 .hdr-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .hdr-search input { width: 210px; padding: 6px 10px; border-radius: 999px; font-size: 13px; }
 .iconbtn { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 4px 10px; font-size: 15px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.datefield { position: relative; display: flex; gap: 8px; align-items: center; max-width: 520px; }
+.datefield > input[type=text] { flex: 1; min-width: 0; width: 100%; }
+.datefield > .iconbtn { flex: none; }
+.datefield > .picker, .form-grid > .ctl .datefield > .picker { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; min-width: 0; min-height: 0; opacity: 0; pointer-events: none; }
 .iconbtn:hover { color: var(--text); border-color: var(--accent); }
 #refresh-left { font-size: 11px; }
 #refresh-left:empty { display: none; }

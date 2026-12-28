@@ -42,7 +42,7 @@
         {% if a.sev_plain[0] %}<span class="badge {{ '' if a.fix == 'none' else a.sev_plain[1] }}" title="Schwere laut Hersteller: {{ a.severity }}">{{ a.sev_plain[0] }}</span>{% endif %}
         <span class="vuln-sum" title="{{ a.summary }}" style="font-weight:600;color:var(--text)">{{ a.summary or a.id }}</span>
         <a class="vuln-id muted fs-sm" href="/vulns/{{ a.id }}">{{ a.id }}</a>
-        <span class="muted vuln-date" title="hier bekannt seit {{ a.first_seen|dt }}">{{ (a.published or '')[:10] }}</span>
+        <span class="muted vuln-date" title="hier bekannt seit {{ a.first_seen|dt }}">{{ a.published|day }}</span>
       </div>
       <div class="vuln-body" style="margin-top:6px">
         <div class="vuln-pkgs">
@@ -72,7 +72,7 @@
     <div class="rl-head"><h2>Abgleich je Distribution</h2></div>
     {% for s in sync %}
     <div class="rl-row">
-      <div class="rl-main"><div class="rl-title">{{ s.bucket }}</div><div class="rl-sub">Stand {{ (s.last_modified or '–')[:19] }}</div></div>
+      <div class="rl-main"><div class="rl-title">{{ s.bucket }}</div><div class="rl-sub">Stand {{ s.last_modified|stamp }}</div></div>
       <div class="rl-main"><div>zuletzt {{ s.last_sync|dt }}</div><div class="rl-sub">{{ s.fetched }} Meldungen geladen</div></div>
       <div>{% if s.error %}<span class="badge warn">{{ s.error }}</span>{% else %}<span class="badge ok">ok</span>{% endif %}</div>
     </div>

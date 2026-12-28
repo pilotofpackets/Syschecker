@@ -83,7 +83,7 @@
   <table>
     <tr><th>System im Bestand</th><th class="num">Hosts</th><th>Sicherheitsupdates bis</th><th>Quelle</th></tr>
     {% for e in eol_rows %}<tr><td>{{ e.name }} <span class="muted mono fs-xs">{{ e.key }}</span></td><td class="num">{{ e.hosts }}</td>
-      <td>{% if e.eol %}{{ e.eol_de }} <span class="badge {{ 'crit' if e.left < 0 else 'warn' if e.left <= cfg.eol_days else 'ok' }}">{{ 'abgelaufen' if e.left < 0 else 'noch ' ~ e.left ~ ' Tage' }}</span>{% else %}<span class="muted">unbekannt</span>{% endif %}</td>
+      <td>{% if e.eol %}{{ e.eol|day }} <span class="badge {{ 'crit' if e.left < 0 else 'warn' if e.left <= cfg.eol_days else 'ok' }}">{{ 'abgelaufen' if e.left < 0 else 'noch ' ~ e.left ~ ' Tage' }}</span>{% else %}<span class="muted">unbekannt</span>{% endif %}</td>
       <td class="muted">{{ e.source or '–' }}</td></tr>{% else %}<tr><td colspan="4" class="muted">Noch keine Hosts.</td></tr>{% endfor %}
   </table>
 </div>
@@ -91,9 +91,9 @@
   {{ m.sec_head('Quelle und eigene Einträge') }}
   <div class="form-grid">
     <span class="lbl">Abgleich</span><div class="ctl"><label class="check"><input type="checkbox" name="eol_sync" value="1" {{ 'checked' if eol_sync }}> täglich mit endoflife.date abgleichen</label><div class="help">Braucht HTTPS-Zugriff auf endoflife.date.</div></div>
-    <label class="lbl" for="h_ov">Eigene Einträge</label><div class="ctl">{{ m.pair_rows('row-eol', 'System', 'Ende der Unterstützung', 'ubuntu 20.04', '2030-04-30') }}<textarea data-list data-label="+ Eintrag hinzufügen" data-row="row-eol" data-sep=" = " id="h_ov" name="overrides" placeholder="ubuntu 20.04 = 2030-04-30">{% for k, v in eol_overrides.items() %}{{ k }} = {{ v }}
+    <label class="lbl" for="h_ov">Eigene Einträge</label><div class="ctl">{{ m.pair_rows('row-eol', 'System', 'Ende der Unterstützung', 'ubuntu 20.04', '30.04.2030') }}<textarea data-list data-label="+ Eintrag hinzufügen" data-row="row-eol" data-sep=" = " id="h_ov" name="overrides" placeholder="ubuntu 20.04 = 30.04.2030">{% for k, v in eol_overrides.items() %}{{ k }} = {{ v|day }}
 {% endfor %}</textarea>
-      <div class="help">Links System und Version, rechts das Datum: z. B. <code>ubuntu 20.04</code> und <code>2030-04-30</code> mit Ubuntu Pro oder <code>windows-10 22h2</code> und <code>2026-10-13</code> mit ESU. Der Schlüssel steht grau neben dem Namen in der Tabelle.</div></div>
+      <div class="help">Links System und Version, rechts das Datum: z. B. <code>ubuntu 20.04</code> und <code>30.04.2030</code> mit Ubuntu Pro oder <code>windows-10 22h2</code> und <code>13.10.2026</code> mit ESU. Der Schlüssel steht grau neben dem Namen in der Tabelle.</div></div>
   </div>
   <div class="form-actions"><button type="submit">Speichern</button>
     <button type="submit" class="secondary" name="sync_now" value="1">Speichern und jetzt abgleichen</button></div>

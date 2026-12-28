@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import FileSystemLoader
 
-from . import __version__, adminops, assets, plural, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, userexpiry, usertz, webi18n
+from . import __version__, adminops, assets, dates, plural, auth_ext, drift, enrollment, hostactions, hostplan, i18n, installers, mfa, notify, pbs, pvemon, signing, userexpiry, usertz, webi18n
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
@@ -70,8 +70,8 @@ def _dt(ts: int | None) -> str:
 
 
 def _clock(ts: int | None) -> str:
-    """Genaue Uhrzeit in der Zeitzone des Benutzers: heute „14:32:05“, gestern „gestern 14:32“, sonst „12.11. 14:32“
-    (anderes Jahr mit Jahr)."""
+    """Genaue Uhrzeit in der Zeitzone des Benutzers: heute „14:32:05“, gestern „gestern 14:32“, sonst
+    „12.11.2026 14:32“."""
     if not ts:
         return "–"
     when, today = usertz.local(ts), usertz.local(time.time())
@@ -79,7 +79,7 @@ def _clock(ts: int | None) -> str:
         return when.strftime("%H:%M:%S")
     if (today.date() - when.date()).days == 1:
         return i18n.t("gestern") + " " + when.strftime("%H:%M")
-    return when.strftime("%d.%m. %H:%M" if when.year == today.year else "%d.%m.%Y %H:%M")
+    return dates.moment(when)
 
 
 def _bytes(n: int | None) -> str:
@@ -109,7 +109,8 @@ def _took(seconds) -> str:
 
 
 templates.env.filters.update(took=_took)
-templates.env.filters["dtlocal"] = lambda ts: usertz.fmt(ts, "%Y-%m-%dT%H:%M", empty="")   # <input type="datetime-local">
+templates.env.filters["stamp"] = lambda v: _dt(dates.unix(v))   # Text eines Zeitpunkts (HTTP, ISO) -> wie dt
+templates.env.filters["day"] = dates.day                 # JJJJ-MM-TT -> TT.MM.JJJJ (englisch: unverändert)
 templates.env.filters["count"] = plural.count             # „3 Tagen“ statt „3 Tag(en)“ – siehe plural.py
 templates.env.filters.update(ago=_ago, dt=_dt, clock=_clock, bytes=_bytes, duration=_duration, urlq=lambda s: quote(str(s), safe=""),
                              logtime=usertz.log_text)         # Protokolle: Uhrzeiten in der Zeitzone des Benutzers
@@ -139,7 +140,7 @@ def _dt_en(ts: int | None) -> str:
     return usertz.fmt(ts, "%Y-%m-%d %H:%M")
 
 
-webi18n.EN_FILTERS.update(ago=_ago_en, dt=_dt_en)
+webi18n.EN_FILTERS.update(ago=_ago_en, dt=_dt_en, day=dates.day_iso, stamp=lambda v: _dt_en(dates.unix(v)))
 # Englische Seiten: zweite Umgebung (Vorlagen beim Kompilieren übersetzt, eigener Cache), gleiche Globals
 templates_en = Jinja2Templates(env=webi18n.english_environment(templates.env))
 templates.env.globals["t"] = i18n.t
@@ -1444,7 +1445,7 @@ def host_maintenance(host_id: str, action: str = Form(...), duration: str = Form
         until = maintenance.start(db, host_id, maintenance.parse_duration(duration), reason, user)
     except ValueError as e:
         return redirect(target, err=str(e))
-    when = usertz.fmt(until, "%d.%m. %H:%M")
+    when = dates.moment(usertz.local(until))
     db.audit(user, "host.maintenance", f"{host['hostname']} bis {when} {reason.strip()[:200]}")
     return redirect(target, msg=f"Wartungsmodus bis {when}")
 

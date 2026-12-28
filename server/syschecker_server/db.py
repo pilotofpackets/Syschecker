@@ -1623,6 +1623,7 @@ class Database:
         ("hosts", "health_warn", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "outdated_apps", "INTEGER NOT NULL DEFAULT 0"),           # veraltete Programme
         ("hosts", "inventory_no", "TEXT NOT NULL DEFAULT ''"),              # Inventarnummer
+        ("hosts", "supplier", "TEXT NOT NULL DEFAULT ''"),                  # Händler: wo gekauft
         ("hosts", "purchase_date", "TEXT NOT NULL DEFAULT ''"),             # JJJJ-MM-TT
         ("hosts", "warranty_until", "TEXT NOT NULL DEFAULT ''"),            # JJJJ-MM-TT
         ("hosts", "pve_node", "INTEGER NOT NULL DEFAULT 0"),               # 1 = Proxmox-Node: geschützt (s. o.)

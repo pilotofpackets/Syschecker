@@ -20,6 +20,8 @@ from functools import lru_cache
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
+from . import dates
+
 COOKIE = "syschecker_tz"
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$")
 _tz: ContextVar[tzinfo | None] = ContextVar("syschecker_tz", default=None)
@@ -118,7 +120,7 @@ LEGACY_DATE_RE = re.compile(r"^(\d\d)\.(\d\d)\. (\d\d):(\d\d) ")
 
 def stamp(with_date: bool = False) -> str:
     """Anfang einer Protokollzeile: Zeitpunkt in UTC (Unix-Zeit) – erst die Anzeige rechnet in die Zeitzone des
-    Benutzers um (``log_text``). ``with_date``: Anzeige mit Datum („13.11. 19:16“), sonst nur Uhrzeit."""
+    Benutzers um (``log_text``). ``with_date``: Anzeige mit Datum („13.11.2026 19:16“), sonst nur Uhrzeit."""
     return f"@{int(time.time())}{'d' if with_date else ''} "
 
 
@@ -140,9 +142,9 @@ def log_text(text: str | None, ref_ts: int | float | None = None, tz: tzinfo | N
         m = STAMP_RE.match(line)
         if m:
             when = datetime.fromtimestamp(int(m.group(1)), tz)
-            line = when.strftime("%d.%m. %H:%M" if m.group(2) else "%H:%M:%S") + " " + line[m.end():]
-        elif delta:
-            m = LEGACY_TIME_RE.match(line)
+            line = (dates.moment(when) if m.group(2) else when.strftime("%H:%M:%S")) + " " + line[m.end():]
+        elif delta is not None:
+            m = LEGACY_TIME_RE.match(line) if delta else None
             d = LEGACY_DATE_RE.match(line) if not m else None
             try:
                 if m:
@@ -150,7 +152,7 @@ def log_text(text: str | None, ref_ts: int | float | None = None, tz: tzinfo | N
                     line = t.strftime("%H:%M:%S") + " " + line[m.end():]
                 elif d:
                     t = datetime(here.year, int(d.group(2)), int(d.group(1)), int(d.group(3)), int(d.group(4))) + delta
-                    line = t.strftime("%d.%m. %H:%M") + " " + line[d.end():]
+                    line = dates.moment(t) + " " + line[d.end():]
             except ValueError:
                 pass
         out.append(line)

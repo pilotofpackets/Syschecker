@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from . import inventory, teams
+from . import i18n, inventory, teams
 from .db import Database
 from .deps import api_role, get_db, get_settings, require_web_user, web_role
 from .permissions import require_host
@@ -57,7 +57,7 @@ def inventory_page(request: Request, role: str = "", os: str = "", q: str = "", 
     _check(role, os)
     items = inventory.rows(db, settings, role, os, q)
     return render(request, "inventory_list.html", items=items, s=inventory.summary(items), dist=_dist(items) if items else [],
-                  all_teams=teams.list_teams(db), role=role, os_f=os, q=q,
+                  all_teams=teams.list_teams(db), suppliers=inventory.suppliers(db), role=role, os_f=os, q=q,
                   INV_ROLES=ROLES, OSES=OSES, COLUMNS=inventory.COLUMNS)
 
 
@@ -66,7 +66,8 @@ def inventory_csv(role: str = "", os: str = "", q: str = "", user: str = Depends
                   db: Database = Depends(get_db), settings=Depends(get_settings)):
     _check(role, os)
     db.audit(user, "export.inventory", "csv")
-    return Response(inventory.to_csv(inventory.rows(db, settings, role, os, q)), media_type="text/csv; charset=utf-8",
+    data = inventory.to_csv(inventory.rows(db, settings, role, os, q), german_dates=i18n.current() != "en")
+    return Response(data, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="inventar.csv"'})
 
 
@@ -77,7 +78,7 @@ async def asset_save(request: Request, host_id: str, user: str = Depends(web_rol
     form = await request.form()
     try:
         inventory.set_asset(db, host_id, {k: form.get(k) or "" for k in (
-            "inventory_no", "purchase_date", "warranty_until", "location", "contact", "team")}, user)
+            "inventory_no", "supplier", "purchase_date", "warranty_until", "location", "contact", "team")}, user)
     except ValueError as e:
         return redirect("/inventory", err=str(e))
     return redirect("/inventory", msg="Gespeichert")
@@ -106,7 +107,8 @@ async def asset_import(request: Request, user: str = Depends(web_role("admin")),
 def api_inventory(role: str = "", os: str = "", q: str = "", format: str = "json",
                   user: str = Depends(api_role("viewer")), db: Database = Depends(get_db),
                   settings=Depends(get_settings)):
-    """Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon, Excel)."""
+    """Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon), Datum als
+    JJJJ-MM-TT für andere Programme."""
     _check(role, os)
     items = inventory.rows(db, settings, role, os, q)
     if format == "csv":
@@ -118,8 +120,8 @@ def api_inventory(role: str = "", os: str = "", q: str = "", format: str = "json
 @api.patch("/hosts/{host_id}/asset")
 def api_asset(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("operator")),
               db: Database = Depends(get_db)):
-    """Inventarnummer, Anschaffung, Garantie bis (JJJJ-MM-TT), Standort, Ansprechpartner und Team (team: Name oder
-    ID, leer = keins) setzen; weggelassene Felder bleiben unverändert."""
+    """Inventarnummer, Händler (supplier), Anschaffung, Garantie bis (JJJJ-MM-TT oder TT.MM.JJJJ), Standort,
+    Ansprechpartner und Team (team: Name oder ID, leer = keins) setzen; weggelassene Felder bleiben unverändert."""
     require_host(db, user, host_id)
     try:
         return inventory.set_asset(db, host_id, body, user)
@@ -130,7 +132,7 @@ def api_asset(host_id: str, body: dict[str, Any] = Body(...), user: str = Depend
 @api.post("/inventory/import")
 def api_import(body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
                db: Database = Depends(get_db)):
-    """{"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"}
+    """{"csv": "Name;Inventarnummer;Händler;Anschaffung;Garantie bis\\npc-0815;INV-123;Muster IT;01.03.2024;01.03.2027"}
     – zugeordnet über Name oder Seriennummer."""
     try:
         return inventory.import_csv(db, str(body.get("csv") or ""), user)

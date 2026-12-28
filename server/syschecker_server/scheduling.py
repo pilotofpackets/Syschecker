@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import standby
+from . import dates, standby
 from .db import JOB_TYPES, PVE_REASON, UPDATE_JOB_TYPES, Database, pve_job_allowed
 from .plural import count as pl_count
 
@@ -246,7 +246,7 @@ def annotate_jobs(db: Database, jobs: list[dict]) -> list[dict]:
             continue
         when = hold(db, host, j["type"])
         if when:
-            j["held_until"] = f"auf Wartungsfenster {WEEKDAYS[when.weekday()]} {when:%d.%m. %H:%M}"
+            j["held_until"] = f"auf Wartungsfenster {WEEKDAYS[when.weekday()]} {dates.moment(when)}"
     return jobs
 
 
@@ -342,7 +342,7 @@ def run_schedule(db: Database, sched: dict, settings, now: float | None = None, 
     waves = json.loads(sched.get("waves_json") or "[]")
     if waves:
         from . import rollouts
-        rid = rollouts.start(db, f"{sched['name']} {datetime.fromtimestamp(now, timezone(db)):%d.%m.}", jtype, params,
+        rid = rollouts.start(db, f"{sched['name']} {datetime.fromtimestamp(now, timezone(db)):%d.%m.%Y}", jtype, params,
                              hosts, waves, f"Zeitplan: {sched['name']}", sched["id"],
                              checks=json.loads(sched.get("checks_json") or "null"))
         result = f"Rollout #{rid} gestartet ({pl_count(len(hosts), 'Host|Hosts')}, {pl_count(len(waves), 'Welle|Wellen')})"

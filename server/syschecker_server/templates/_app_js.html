@@ -365,6 +365,49 @@ document.addEventListener("click", e => {
   }
   SC.init(() => document.querySelectorAll("textarea[data-list]").forEach(build));
 })();
+// Datumsfelder (Makro datefield): Eingabe als TT.MM.JJJJ – auch 01032024, 1.3.2024 oder JJJJ-MM-TT –, der Kalender-Knopf
+// öffnet die Auswahl des Browsers. In der englischen Oberfläche JJJJ-MM-TT.
+(function () {
+  function read(text) {                    // -> [JJJJ-MM-TT, HH:MM] oder null
+    var t = text.trim(), m = /^(\d{1,2})[.\/ ]?(\d{1,2})[.\/ ]?(\d{4})(?:[ T,]+(\d{1,2}):?(\d{2}))?$/.exec(t), p;
+    if (m) p = [m[3], m[2], m[1], m[4], m[5]];
+    else if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T,]+(\d{1,2}):?(\d{2}))?$/.exec(t))) p = [m[1], m[2], m[3], m[4], m[5]];
+    else return null;
+    var d = new Date(Date.UTC(+p[0], p[1] - 1, +p[2]));
+    if (d.getUTCMonth() !== p[1] - 1 || d.getUTCDate() !== +p[2] || p[3] > 23 || p[4] > 59) return null;
+    return [d.toISOString().slice(0, 10), p[3] === undefined ? '' : ('0' + p[3]).slice(-2) + ':' + p[4]];
+  }
+  function show(v, time) {
+    var d = document.documentElement.lang === 'en' ? v[0] : v[0].split('-').reverse().join('.');
+    return time ? d + ' ' + (v[1] || '00:00') : d;
+  }
+  function parts(el) {
+    var box = el.closest && el.closest('[data-datefield]'); if (!box) return null;
+    var pick = box.querySelector('.picker');
+    return {text: box.querySelector('input[name]'), pick: pick, time: pick.type !== 'date'};
+  }
+  function check(f) {
+    var v = read(f.text.value), ok = !f.text.value.trim() || (v && (!f.time || v[1]));
+    f.text.setCustomValidity(ok ? '' : f.time ? 'Bitte Tag und Uhrzeit als TT.MM.JJJJ HH:MM eingeben' : 'Bitte ein gültiges Datum als TT.MM.JJJJ eingeben');
+    return ok && v;
+  }
+  document.addEventListener('input', function (e) { var f = parts(e.target); if (f && e.target === f.text) f.text.setCustomValidity(''); });
+  document.addEventListener('change', function (e) {
+    var f = parts(e.target); if (!f) return;
+    if (e.target === f.pick) {
+      if (!f.pick.value) return;
+      f.text.value = show(f.pick.value.split('T'), f.time); f.text.setCustomValidity('');
+      f.text.dispatchEvent(new Event('input', {bubbles: true})); f.text.dispatchEvent(new Event('change', {bubbles: true}));
+    } else if (e.target === f.text) { var v = check(f); if (v) f.text.value = show(v, f.time); }
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-datepick]'); if (!b) return;
+    e.preventDefault();
+    var f = parts(b), v = read(f.text.value);
+    f.pick.value = v ? v[0] + (f.time ? 'T' + (v[1] || '08:00') : '') : '';
+    try { f.pick.showPicker(); } catch (err) { f.pick.focus(); f.pick.click(); }
+  });
+})();
 // Eingeklappter Bereich (details.fold) öffnet sich, wenn der Link per Anker auf ihn zeigt.
 function openFold() {
   const d = location.hash.length > 1 && document.getElementById(location.hash.slice(1));

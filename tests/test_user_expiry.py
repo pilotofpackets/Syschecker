@@ -36,7 +36,7 @@ def test_create_and_edit_in_the_web(app, web):
     u = db.get_user("gast")
     assert u["expires_action"] == "delete" and time.gmtime(u["expires_at"])[:5] == (2031, 7, 1, 16, 30)    # MESZ
     page = web.get("/users").text
-    assert "wird gelöscht am 01.07.2031 18:30" in page and 'value="2031-07-01T18:30"' in page
+    assert "wird gelöscht am 01.07.2031 18:30" in page and 'value="01.07.2031 18:30"' in page
     # Ohne die Felder (z. B. altes Formular) bleibt das Datum, mit „nie“ verschwindet es
     web.post("/users/gast", data={"role": "viewer", "email": "g@example.org"})
     assert db.get_user("gast")["expires_at"] == u["expires_at"]

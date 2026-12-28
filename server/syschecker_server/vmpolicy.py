@@ -206,7 +206,7 @@ def _run(db: Database, p: dict, client_for, tid: int, numbers: list[str]) -> tup
                                     f"{'Test bestanden' if r['ok'] else 'Test FEHLGESCHLAGEN'} – {r['message'] or ''}"
                                     + (f" · Dauer {restoretest._dur(r['duration'])}" if r.get("duration") else ""))
         db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?",
-                   (f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m. %H:%M})",
+                   (f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") + f" ({datetime.now():%d.%m.%Y %H:%M})",
                     p["id"]))
         return ok, bad
     ok = bad = 0
@@ -300,8 +300,8 @@ def _run(db: Database, p: dict, client_for, tid: int, numbers: list[str]) -> tup
             tasks.log_line(db, tid, line)
         numbers.append(backupstats.short(done, seconds))
     result = f"{ok} ok" + (f", {bad} fehlgeschlagen" if bad else "") \
-        + (f", {len(skipped)} übersprungen" if skipped else "") + "".join(f" – {n}" for n in numbers) + f" ({datetime.now():%d.%m. %H:%M})" \
-        if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m. %H:%M})"
+        + (f", {len(skipped)} übersprungen" if skipped else "") + "".join(f" – {n}" for n in numbers) + f" ({datetime.now():%d.%m.%Y %H:%M})" \
+        if todo else f"keine VMs ausgewählt ({datetime.now():%d.%m.%Y %H:%M})"
     db.execute("UPDATE vm_policies SET last_result = ? WHERE id = ?", (result, p["id"]))
     if bad and notifier:
         # Fehlschläge zuerst und die erfolgreichen nur als Nummern – sonst schneidet eine SMS genau den Fehler ab

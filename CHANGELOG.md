@@ -13,6 +13,16 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   6 Stunden nach dem letzten automatischen Start und nur mit genug freiem Arbeitsspeicher auf dem Node. Über syschecker
   oder Proxmox ausgeschaltete VMs bleiben aus. Jeder Start steht unter *Jobs*, das Ergebnis in der Meldung.
   API: `PUT /api/v1/proxmox/vms/{cluster_id}/{vmid}/auto-start`.
+- **Inventar: Händler** – wo ein Gerät gekauft wurde, im Fenster *Inventardaten*, in Liste, Suche, CSV-Export und -Import
+  und über die API (`supplier`). Schon eingetragene Händler werden vorgeschlagen. Das Anschaffungsdatum steht jetzt auch
+  in der Liste.
+
+### Geändert
+- **Jedes Datum als TT.MM.JJJJ**, immer mit Jahr (englische Oberfläche: JJJJ-MM-TT): Seiten, Diagramme, Protokolle,
+  Zeitpläne, PDF-Berichte und Exporte (CSV, Excel). Auch Eingabefelder: Vorher entschied dort die Sprache des Browsers,
+  z. B. MM/DD/YYYY; jetzt eintippen (auch `1.3.2024` oder `01032024`) oder über den Kalender-Knopf wählen. JSON der API,
+  `/api/v1/inventory?format=csv`, Dateinamen und Snapshot-Namen bleiben bei JJJJ-MM-TT, damit andere Programme und die
+  Sortierung weiter funktionieren.
 
 ### Behoben
 - **Entsperren stellt „SSH-Anmeldung mit Passwort“ wieder her:** Bis 0.17.2 entfernte das Sperren eines Benutzers auch

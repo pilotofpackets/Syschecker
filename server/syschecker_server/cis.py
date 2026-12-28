@@ -35,7 +35,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
-from . import runlock, tlsctx, usertz
+from . import dates, runlock, tlsctx, usertz
 from .db import Database, now
 from .plural import count as pl_count
 
@@ -615,7 +615,7 @@ def csv_rows(db: Database, host_id: str | None = None) -> list[list]:
                      + ("WHERE h.id = ? " if host_id else "") + "ORDER BY h.hostname", (host_id,) if host_id else ())
     for h in hosts:
         s = host_summary(db, h["id"], with_rules=True)
-        when = usertz.fmt(s["scanned_at"], "%Y-%m-%d %H:%M")
+        when = dates.moment(usertz.local(s["scanned_at"])) if s["scanned_at"] else "–"
         for r in s["rules"]:
             rows.append([h["hostname"], s["product_name"], s["profile_name"], s["version"], when,
                          " ".join(r["cis"]), r["title"], r["id"], r["severity_label"], r["result_label"],

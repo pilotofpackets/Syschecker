@@ -12,7 +12,7 @@ import sqlite3
 import time
 import urllib.parse
 
-from . import auth_ext, backup, baseline, eol, forward, mfa, notify, offsite, userexpiry, vulns
+from . import auth_ext, backup, baseline, dates, eol, forward, mfa, notify, offsite, userexpiry, vulns
 from .db import ROLES, Database, has_role
 from .scheduling import parse_time
 from .security import hash_password
@@ -523,7 +523,6 @@ def eol_rows(db: Database) -> list[dict]:
         r["eol"], r["source"] = found if found else (None, None)
         if r["eol"]:
             r["left"] = eol.days_left(r["eol"])
-            r["eol_de"] = "{2}.{1}.{0}".format(*r["eol"].split("-"))
     return sorted(rows.values(), key=lambda r: r["name"])
 
 
@@ -532,10 +531,10 @@ def parse_eol_overrides(text: str) -> dict:
     for line in str(text or "").splitlines():
         if not line.strip():
             continue
-        m = re.match(r"^\s*([a-z0-9._-]+)\s+([0-9a-z.]+)\s*=\s*(\d{4}-\d{2}-\d{2})\s*$", line.strip().lower())
+        m = re.match(r"^\s*([a-z0-9._-]+)\s+([0-9a-z.]+)\s*=\s*([\d.-]+)\s*$", line.strip().lower())
         if not m:
-            raise ValueError(f"Zeile nicht verstanden: {line.strip()[:60]} (Format: ubuntu 20.04 = 2030-04-30)")
-        overrides[eol.key_for(m.group(1), m.group(2))] = m.group(3)
+            raise ValueError(f"Zeile nicht verstanden: {line.strip()[:60]} (Format: ubuntu 20.04 = 30.04.2030)")
+        overrides[eol.key_for(m.group(1), m.group(2))] = dates.parse_day(m.group(3))
     return overrides
 
 

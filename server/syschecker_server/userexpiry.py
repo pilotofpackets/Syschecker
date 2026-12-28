@@ -8,9 +8,9 @@ deaktiviert, denn ein gelöschtes entstünde bei der nächsten Anmeldung neu.
 
 from __future__ import annotations
 
-from datetime import datetime, tzinfo
+from datetime import tzinfo
 
-from . import tasks, usertz
+from . import dates, tasks, usertz
 from .db import Database, now
 
 ACTIONS = {"disable": "deaktivieren", "delete": "löschen"}
@@ -30,7 +30,7 @@ def from_form(action: str, when: str, tz: tzinfo) -> tuple[int | None, str]:
     if not action:
         return NEVER
     try:
-        return int(datetime.fromisoformat(when.strip()).replace(tzinfo=tz).timestamp()), action
+        return int(dates.parse_moment(when).replace(tzinfo=tz).timestamp()), action
     except (ValueError, OverflowError):
         raise ValueError("Ablaufdatum: Tag und Uhrzeit angeben") from None
 

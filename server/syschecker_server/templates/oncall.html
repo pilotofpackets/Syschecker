@@ -81,9 +81,9 @@
       <label class="lbl" for="ov_user">Wer <span class="req">*</span></label>
       <div class="ctl"><select id="ov_user" name="username" required>{% for u in users_ %}<option value="{{ u.username }}" {{ 'selected' if u.username == (d.username or me) }}>{{ u.username }}</option>{% endfor %}</select></div>
       <label class="lbl" for="ov_from">Von <span class="req">*</span></label>
-      <div class="ctl"><input id="ov_from" type="datetime-local" name="starts" value="{{ d.starts or '' }}" required></div>
+      <div class="ctl">{{ m.datefield('starts', d.starts or '', time=true, required=true, id='ov_from') }}</div>
       <label class="lbl" for="ov_to">Bis <span class="req">*</span></label>
-      <div class="ctl"><input id="ov_to" type="datetime-local" name="ends" value="{{ d.ends or '' }}" required>
+      <div class="ctl">{{ m.datefield('ends', d.ends or '', time=true, required=true, id='ov_to') }}
         <div class="help">In deiner Zeitzone ({{ user_tz }}). Höchstens 90 Tage.</div></div>
       <label class="lbl" for="ov_note">Notiz</label>
       <div class="ctl"><input id="ov_note" name="note" value="{{ d.note or '' }}" maxlength="200" placeholder="optional, z. B. Tausch mit Anna"></div>
@@ -119,7 +119,7 @@
         <input type="time" name="handover_time" value="{{ cfg.handover_time }}" aria-label="Uhrzeit" style="width:auto">
       </div>
       <label class="lbl" for="oc_anchor">Beginn der Rotation</label>
-      <div class="ctl"><input id="oc_anchor" type="date" name="anchor" value="{{ cfg.anchor }}" style="width:auto">
+      <div class="ctl">{{ m.datefield('anchor', cfg.anchor|day, id='oc_anchor') }}
         <div class="help">Ab dem Dienstwechsel an diesem Tag hat die erste Person Dienst. Leer: fester Bezugstag (Plan bleibt stabil).</div></div>
     </div>
 

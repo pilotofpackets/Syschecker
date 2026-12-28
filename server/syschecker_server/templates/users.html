@@ -9,7 +9,7 @@
     <option value="">nie</option>
     {% for k, v in EXPIRY_ACTIONS.items() if not (ext and k == 'delete') %}<option value="{{ k }}" {{ 'selected' if u and u.expires_at and u.expires_action == k }}>{{ v }}</option>{% endfor %}</select>
     {% if ext %}<span class="help">Löschen geht hier nicht: Das Konto entstünde beim nächsten Anmelden aus dem Verzeichnis neu.</span>{% endif %}</label>
-  <label class="dfield" data-for="disable delete"><span class="dlabel">Tag und Uhrzeit</span><input type="datetime-local" name="expires" value="{{ u.expires_at|dtlocal if u and u.expires_at }}" required>
+  <label class="dfield" data-for="disable delete"><span class="dlabel">Tag und Uhrzeit</span>{{ m.datefield('expires', u.expires_at|dt if u and u.expires_at else '', time=true, required=true) }}
     <span class="help">Ab diesem Zeitpunkt sind Anmeldung, Sitzungen, API-Tokens und App sofort gesperrt.</span></label>
 {% endmacro %}
 {% call m.page_head('Benutzer & Rollen', 'Wer syschecker benutzen darf und was. Konten aus LDAP oder SSO entstehen beim ersten Anmelden von selbst – lokale Konten sind der Notfallzugang.') %}

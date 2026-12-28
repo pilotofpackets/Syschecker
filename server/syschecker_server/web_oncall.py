@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import oncall, usertz
+from . import dates, oncall, usertz
 from .db import Database, has_role
 from .deps import get_db, require_web_user, web_role
 from .web import current_user, redirect, render
@@ -87,7 +86,7 @@ async def oncall_settings(request: Request, user: str = Depends(web_role("admin"
 
 def _ts(value: str, request: Request) -> int:
     try:
-        dt = datetime.fromisoformat(value.strip())
+        dt = dates.parse_moment(value)
     except ValueError:
         raise ValueError("Beginn und Ende als Datum mit Uhrzeit angeben")
     return int(dt.replace(tzinfo=usertz.of(request)).timestamp())

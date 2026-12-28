@@ -25,7 +25,7 @@ import time
 import uuid
 from urllib.parse import quote
 
-from . import backuptargets, proxmox
+from . import backuptargets, dates, proxmox
 from .db import Database, now
 from .plural import count as pl_count
 
@@ -359,14 +359,14 @@ def _fetch_error(lines: list[str], status: str) -> str:
         who = re.search(r"locked (exclusively )?by PID (\d+) on (\S+)", text)
         since = re.search(r"lock was created at ([0-9-]+ [0-9:]+)[^(]*\(([^)]*?) ago\)", text)
         if who and since:
-            pid, host, at, age = who.group(2), who.group(3), since.group(1), since.group(2)
+            pid, host, at, age = who.group(2), who.group(3), dates.in_text(since.group(1)), since.group(2)
             return (f"das Restic-Repository am Ziel ist gesperrt (von PID {pid} auf {host}, seit {at}, vor {age}) – "
                     "meist läuft gerade das Aufräumen oder Prüfen der Sicherung; der nächste Test versucht es erneut. "
                     "Ab Agent 0.11.32 wartet der Node bis zu 45 Minuten auf die Freigabe")
         return ("das Restic-Repository am Ziel ist gesperrt – meist läuft gerade das Aufräumen oder Prüfen der "
                 "Sicherung; der nächste Test versucht es erneut. Ab Agent 0.11.32 wartet der Node bis zu 45 Minuten "
                 "auf die Freigabe")
-    return lines[-1] if lines else status or "?"
+    return dates.in_text(lines[-1]) if lines else status or "?"
 
 
 def _wait_job(db: Database, jid: int, timeout: float = FETCH_WAIT) -> dict:

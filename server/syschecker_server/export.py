@@ -12,7 +12,7 @@ import json
 import time
 from datetime import datetime
 
-from . import eol, groups, i18n
+from . import dates, eol, groups, i18n
 from .db import UPDATE_JOB_TYPES, Database
 from .plural import count as pl_count
 
@@ -49,7 +49,7 @@ def _dt(ts, tz=None) -> str:
     if tz is None:
         from .usertz import current
         tz = current()
-    return datetime.fromtimestamp(ts, tz).strftime("%Y-%m-%d %H:%M") if ts else ""
+    return dates.moment(datetime.fromtimestamp(ts, tz)) if ts else ""
 
 
 def _hosts(db: Database, group: str | None, role: str = "") -> list[dict]:
@@ -100,7 +100,7 @@ def _dataset(db: Database, kind: str, group: str | None, tz, host_ids, role: str
                          h["profile"] or "", h["tags"] or "", h["agent_version"] or "", h["package_count"],
                          h["update_count"], h["security_count"], "ja" if h["reboot_required"] else "nein",
                          h["vuln_count"] or 0, h["health_crit"] or 0, h["health_warn"] or 0,
-                         found[0] if found else "", "ja" if h["update_lock"] else "nein",
+                         dates.local_day(found[0]) if found else "", "ja" if h["update_lock"] else "nein",
                          "" if h.get("baseline_score") is None else h["baseline_score"],
                          (tmap.get(h["id"]) or {}).get("name", ""), contact_of(h.get("contact"), tmap.get(h["id"]))[0],
                          h.get("location") or "",
@@ -371,8 +371,7 @@ def patch_report(db: Database, month: str, tz, hosts: list[dict] | None = None, 
                if any(x["role"] == r for x in rows)}
     return {"month": month, "label": label, "group": group or "", "role": role, "rows": rows, "summary": summary,
             "by_role": by_role if len(by_role) > 1 else {}, "patch_days": patch_days,
-            "created": datetime.fromtimestamp(at, tz).strftime(
-                "%Y-%m-%d %H:%M" if i18n.current() == "en" else "%d.%m.%Y %H:%M"), "partial": end > at}
+            "created": dates.moment(datetime.fromtimestamp(at, tz)), "partial": end > at}
 
 
 def _patch_summary(rows: list[dict]) -> dict:
@@ -410,7 +409,7 @@ def patch_csv(rep: dict, tz=None) -> bytes:
               "Grundschutz (Punkte)"]
     return to_csv(header, [[r["hostname"], ROLE_LABEL[r["role"]].rstrip("s"), r["os"], r["status"], r["applied"], _dt(r["last_patch"], tz)[:10],
                             r["updates"], r["security"], "" if r["oldest_days"] is None else r["oldest_days"],
-                            "ja" if r["reboot"] else "nein", r["vulns"], r["jobs_ok"], r["jobs_failed"], r["eol"],
+                            "ja" if r["reboot"] else "nein", r["vulns"], r["jobs_ok"], r["jobs_failed"], dates.local_day(r["eol"]),
                             "ja" if r["locked"] else "nein", "" if r["baseline"] is None else r["baseline"]]
                            for r in rep["rows"]])
 
@@ -465,7 +464,7 @@ def _patch_table(doc, header: list, section: list[dict], tz) -> None:
     for r in section:
         eol_txt = ""
         if r["eol"]:
-            eol_txt = datetime.strptime(r["eol"], "%Y-%m-%d").strftime("%m/%Y")
+            eol_txt = dates.local_day(r["eol"])
             if r["eol_left"] is not None and r["eol_left"] < 0:
                 eol_txt += " (abgelaufen)"
         rows.append([r["hostname"] + (" (gesperrt)" if r["locked"] else ""), r["os"], r["status"], r["applied"],

@@ -75,7 +75,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}/accounts` | viewer | Benutzerkonten mit SSH-Keys und der letzte Auftrag zur SSH-Passwort-Anmeldung. |
 | POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Soll-Zustand anwenden: what = packages (fehlende installieren) / users / network. |
 | GET | `/api/v1/hosts/{host_id}/apps/outdated` | viewer | Veraltete Programme eines Rechners (installiert, verfügbar, Quelle winget/homebrew, riskant ja/nein). |
-| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Inventarnummer, Anschaffung, Garantie bis (JJJJ-MM-TT), Standort, Ansprechpartner und Team (team: Name oder ID, leer = keins) setzen; weggelassene Felder bleiben unverändert. |
+| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Inventarnummer, Händler (supplier), Anschaffung, Garantie bis (JJJJ-MM-TT oder TT.MM.JJJJ), Standort, Ansprechpartner und Team (team: Name oder ID, leer = keins) setzen; weggelassene Felder bleiben unverändert. |
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Grundcheck eines Hosts: Punktzahl und Ergebnis je Prüfung (excepted = Begründung der Ausnahme). |
 | POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | operator | Ausnahme für eine Prüfung eintragen (Begründung Pflicht) – zählt dann nicht mehr in die Punktzahl. |
 | DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | operator | Baseline Exception Remove |
@@ -525,8 +525,8 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/git-sets/{sid}/hosts` | admin | Weitere Maschinen dazunehmen: {"host_ids": […], "groups": […]} – sie werden genauso eingerichtet. |
 | POST | `/api/v1/git-sets/{sid}/{action}` | operator | action: check (abgleichen), pull (aktualisieren), run-script (nur Startskript) oder stop (Aktualisieren anhalten). pull geht nach der Einstellung rolling: nacheinander – die erste Maschine holt den neuesten Stand, alle w |
 | GET | `/api/v1/health` | viewer | Betriebszustand aller Hosts wie die Seite Zustand → Betriebszustand: Meldungen (ohne ignorierte), Zähler je Art (kinds: disk, unit, cert, resource, patch, eol) und VMs ohne aktuelles Backup. |
-| GET | `/api/v1/inventory` | viewer | Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon, Excel). |
-| POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Anschaffung;Garantie bis;Standort\npc-0815;INV-123;2024-03-01;2027-03-01;Raum 2"} – zugeordnet über Name oder Seriennummer. |
+| GET | `/api/v1/inventory` | viewer | Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon), Datum als JJJJ-MM-TT für andere Programme. |
+| POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventarnummer;Händler;Anschaffung;Garantie bis\npc-0815;INV-123;Muster IT;01.03.2024;01.03.2027"} – zugeordnet über Name oder Seriennummer. |
 | GET | `/api/v1/ipam` | viewer | Letzter Abgleich mit dem IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` und ``networks`` (id, prefix, family 4/6, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]). |
 | GET | `/api/v1/ipam/lookup` | viewer | Rückwärtsauflösung aus dem letzten Abgleich: Name, Beschreibung und Netz zu einer IPv4- oder IPv6-Adresse (``found: false``, wenn sie im IPAM nicht steht; ``network`` = Netz aus dem IPAM, in dem sie liegt). |
 | GET | `/api/v1/ipam/networks/{network_id}/free` | operator | Nächste freie Adressen eines IPv4- oder IPv6-Netzes (frisch aus dem IPAM, ohne die in syschecker belegten), dazu ``family``, Präfixlänge, Gateway und VLAN – für Baupläne: ``network.ipv4.address`` bzw. ``network.ipv6.addr |

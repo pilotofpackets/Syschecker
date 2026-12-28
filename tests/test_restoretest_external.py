@@ -298,6 +298,6 @@ def test_server_explains_restic_lock_of_older_agents():
     lines = ["Fehler: Holen fehlgeschlagen: " + LOCKED.splitlines()[0]] + LOCKED.splitlines()[1:]
     msg = restoretest._fetch_error(lines, "failed")
     assert msg.startswith("das Restic-Repository am Ziel ist gesperrt (von PID 4711 auf pve, seit "
-                          "2026-12-17 03:05:12, vor 25m3.2s)") and "0.11.32" in msg
+                          "17.12.2026 03:05:12, vor 25m3.2s)") and "0.11.32" in msg
     assert restoretest._fetch_error(["a", "Holen fehlgeschlagen: Netz weg"], "failed") == "Holen fehlgeschlagen: Netz weg"
     assert restoretest._fetch_error([], "cancelled") == "cancelled"

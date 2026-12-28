@@ -25,7 +25,7 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
   {% elif st.latest %}
   {{ m.sec_head('Version ' ~ st.latest ~ ' ist verfügbar', 'Installiert ist ' ~ st.version ~ '. Was sich ändert:') }}
   {% for a in st.available %}
-  <details class="fold"{% if loop.first %} open{% endif %}><summary>{{ a.version }}{% if a.date %} <span class="muted">· {{ a.date }}</span>{% endif %}{% if a.signed %} <span class="badge ok" title="Tag mit einem erlaubten Release-Schlüssel signiert (git verify-tag)">signiert</span>{% endif %}</summary>
+  <details class="fold"{% if loop.first %} open{% endif %}><summary>{{ a.version }}{% if a.date %} <span class="muted">· {{ a.date|day }}</span>{% endif %}{% if a.signed %} <span class="badge ok" title="Tag mit einem erlaubten Release-Schlüssel signiert (git verify-tag)">signiert</span>{% endif %}</summary>
     <div class="fold-body"><pre class="changelog">{{ a.notes or 'Kein Changelog-Eintrag.' }}</pre></div></details>
   {% endfor %}
   {% if st.connected %}

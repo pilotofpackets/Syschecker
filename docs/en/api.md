@@ -75,7 +75,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/hosts/{host_id}/accounts` | viewer | User accounts with SSH keys and the last request for SSH password login. |
 | POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Apply the desired state: what = packages (install missing ones) / users / network. |
 | GET | `/api/v1/hosts/{host_id}/apps/outdated` | viewer | Outdated programs of a computer (installed, available, source winget/homebrew, risky yes/no). |
-| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Set inventory number, purchase date, warranty until (YYYY-MM-DD), location, contact and team (team: name or ID, empty = none); omitted fields stay unchanged. |
+| PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Set inventory number, supplier, purchase, warranty until (YYYY-MM-DD or DD.MM.YYYY), location, contact and team (team: name or ID, empty = none); omitted fields stay unchanged. |
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Baseline check of a host: score and result per check (excepted = reason for the exception). |
 | POST | `/api/v1/hosts/{host_id}/baseline/exceptions` | operator | Add an exception for a check (reason required) – it then no longer counts toward the score. |
 | DELETE | `/api/v1/hosts/{host_id}/baseline/exceptions/{check_id}` | operator | Baseline Exception Remove |
@@ -525,8 +525,8 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/git-sets/{sid}/hosts` | admin | Add further machines: {"host_ids": […], "groups": […]} – they are set up in the same way. |
 | POST | `/api/v1/git-sets/{sid}/{action}` | operator | action: check, pull (update), run-script (start script only) or stop (stop the update). pull follows the rolling setting: one after another – the first machine fetches the newest version, all others exactly that commit;  |
 | GET | `/api/v1/health` | viewer | Operating status of all hosts like the page Status → Operating status: alerts (without ignored ones), counters per kind (kinds: disk, unit, cert, resource, patch, eol) and VMs without a recent backup. |
-| GET | `/api/v1/inventory` | viewer | Inventory of all computers (filters role, os, search q). format=csv: table like the page (semicolon, Excel). |
-| POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventory number;Purchase;Warranty until;Location\npc-0815;INV-123;2024-03-01;2027-03-01;Room 2"} – matched by name or serial number. |
+| GET | `/api/v1/inventory` | viewer | Inventory of all machines (filters role, os, search q). format=csv: table like the page (semicolon), dates as YYYY-MM-DD for other programs. |
+| POST | `/api/v1/inventory/import` | admin | {"csv": "Name;Inventory number;Supplier;Purchase;Warranty until\npc-0815;INV-123;Example IT;2024-03-01;2027-03-01"} – matched by name or serial number. |
 | GET | `/api/v1/ipam` | viewer | Last sync with the IPAM: ``configured``, ``provider``, ``fetched_at``, ``error`` and ``networks`` (id, prefix, family 4/6, name, vlan, vlan_name, gateway, site, reserved, addresses [ip, name, description, mac]). |
 | GET | `/api/v1/ipam/lookup` | viewer | Reverse lookup from the last sync: name, description and network of an IPv4 or IPv6 address (``found: false`` if it is not in the IPAM; ``network`` = IPAM network it belongs to). |
 | GET | `/api/v1/ipam/networks/{network_id}/free` | operator | Next free addresses of an IPv4 or IPv6 network (fresh from the IPAM, excluding those used in syschecker), plus ``family``, prefix length, gateway and VLAN – for build plans: ``network.ipv4.address`` or ``network.ipv6.add |

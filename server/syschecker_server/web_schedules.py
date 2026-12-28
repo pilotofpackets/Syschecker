@@ -8,7 +8,7 @@ import time
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import groups, i18n, scheduling
+from . import dates, groups, i18n, scheduling
 from .db import JOB_TYPES, Database
 from .deps import get_db, get_settings, require_web_user, web_role
 from .web import redirect, render
@@ -152,7 +152,7 @@ def schedules(request: Request, edit: str = "", window: str = "", user: str = De
         s["waves"] = json.loads(s.get("waves_json") or "[]")
         s["checks"] = json.loads(s.get("checks_json") or "null")
         nxt = scheduling.next_run(s, db)
-        s["next"] = f"{i18n.t(scheduling.WEEKDAYS[nxt.weekday()])} {nxt:%d.%m. %H:%M}" if nxt else "–"
+        s["next"] = f"{i18n.t(scheduling.WEEKDAYS[nxt.weekday()])} {dates.moment(nxt)}" if nxt else "–"
         s["when"] = f"{scheduling.days_label(s['days'])} {s['time']}"
         s["when_plain"] = when_plain(s["days"], s["time"])
         s["target_plain"] = target_plain(s)
@@ -166,7 +166,7 @@ def schedules(request: Request, edit: str = "", window: str = "", user: str = De
         w["when"] = f"{scheduling.days_label(w['days'])} {w['start']} für {w['duration'] / 60:g} h"
         w["open"] = bool(w["enabled"]) and scheduling.window_open(w, local)
         nxt = scheduling.window_next(w, local)
-        w["next"] = f"{i18n.t(scheduling.WEEKDAYS[nxt.weekday()])} {nxt:%d.%m. %H:%M}" if nxt else "–"
+        w["next"] = f"{i18n.t(scheduling.WEEKDAYS[nxt.weekday()])} {dates.moment(nxt)}" if nxt else "–"
         end = (int(w["start"][:2]) * 60 + int(w["start"][3:]) + w["duration"]) % 1440
         w["when_plain"] = f"{day_text(w['days'])} von {w['start']} bis {end // 60:02d}:{end % 60:02d} Uhr"
     hosts = db.list_hosts()
@@ -175,7 +175,7 @@ def schedules(request: Request, edit: str = "", window: str = "", user: str = De
                   locked=scheduling.updates_locked_globally(db), auto=auto,
                   host_locks=[h for h in hosts if h.get("update_lock")], SERVER_ACTIONS=scheduling.SERVER_ACTIONS,
                   targets=scheduling.TARGETS, weekdays=scheduling.WEEKDAYS, gateable=scheduling.GATEABLE,
-                  tz=str(tz.key), now_local=f"{local:%d.%m.%Y %H:%M}", JOB_TYPES=JOB_TYPES,
+                  tz=str(tz.key), now_local=dates.moment(local), JOB_TYPES=JOB_TYPES,
                   host_groups=groups.list_groups(db), ACTIONS=ACTIONS, week=week_view(rows, wins),
                   now_pos=(local.hour * 60 + local.minute) / 14.4, today=local.weekday(),
                   existing={s["name"] for s in rows}, new_sched=NEW_SCHEDULE, new_win=NEW_WINDOW,

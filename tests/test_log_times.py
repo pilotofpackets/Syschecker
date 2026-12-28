@@ -13,7 +13,7 @@ TS = int(datetime(2026, 7, 13, 19, 16, 42, tzinfo=timezone.utc).timestamp())   #
 def test_stamped_lines_in_user_zone():
     text = f"@{TS} Klone Template 9001\n@{TS}d Welle 1 gestartet\nohne Zeit"
     out = usertz.log_text(text, tz=ZoneInfo("Europe/Berlin"))
-    assert out.split("\n") == ["21:16:42 Klone Template 9001", "13.07. 21:16 Welle 1 gestartet", "ohne Zeit"]
+    assert out.split("\n") == ["21:16:42 Klone Template 9001", "13.07.2026 21:16 Welle 1 gestartet", "ohne Zeit"]
     assert usertz.log_text(text, tz=ZoneInfo("UTC")).startswith("19:16:42 ")
     assert usertz.stamp().startswith("@") and abs(int(usertz.stamp()[1:-1]) - time.time()) < 5
 
@@ -24,7 +24,7 @@ def test_legacy_lines_shifted(monkeypatch):
     time.tzset()
     try:
         out = usertz.log_text("19:16:42 Klone Template\n13.07. 19:16 Welle", TS, ZoneInfo("Europe/Berlin"))
-        assert out == "21:16:42 Klone Template\n13.07. 21:16 Welle"
+        assert out == "21:16:42 Klone Template\n13.07.2026 21:16 Welle"
     finally:
         monkeypatch.delenv("TZ")
         time.tzset()

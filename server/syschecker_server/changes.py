@@ -198,7 +198,7 @@ def get(db: Database, cid: int) -> dict | None:
 
 def _ts(ts) -> str:
     from .usertz import fmt
-    return fmt(ts, "%d.%m.%Y %H:%M")
+    return fmt(ts)
 
 
 def describe(actions: dict) -> list[str]:

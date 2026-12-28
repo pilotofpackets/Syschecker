@@ -34,7 +34,7 @@
       <td class="num">{{ r.security }}</td><td class="num">{{ r.oldest_days if r.oldest_days is not none else '' }}</td>
       <td>{% if r.reboot %}<span class="badge warn">nötig</span>{% endif %}</td><td class="num">{{ r.vulns or '' }}</td>
       <td class="num">{{ r.jobs_ok }} / {{ r.jobs_failed }}</td>
-      <td>{% if r.eol %}<span class="{{ 'badge crit' if r.eol_left < 0 else 'badge warn' if r.eol_left < 180 else '' }}">{{ r.eol }}</span>{% endif %}</td>
+      <td>{% if r.eol %}<span class="{{ 'badge crit' if r.eol_left < 0 else 'badge warn' if r.eol_left < 180 else '' }}">{{ r.eol|day }}</span>{% endif %}</td>
       <td class="num">{% if r.baseline is not none %}<span class="badge {{ 'ok' if r.baseline >= 90 else 'warn' if r.baseline >= 70 else 'crit' }}">{{ r.baseline }}</span>{% endif %}</td></tr>
     {% else %}<tr><td colspan="13" class="muted">Keine Hosts in dieser Auswahl.</td></tr>{% endfor %}
   </table>

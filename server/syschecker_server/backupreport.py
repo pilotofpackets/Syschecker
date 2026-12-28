@@ -70,6 +70,7 @@ def pdf(rep: dict, tz=None) -> bytes:
     t = title(rep)
     doc = PDF(title=t, landscape=True, footer=f"syschecker · {t} · erstellt {rep['created']}")
     doc.heading(t, 18)
+    day = "%Y-%m-%d" if i18n.current() == "en" else "%d.%m.%Y"
     running = i18n.t(" (Monat läuft noch)") if rep["partial"] else ""
     doc.paragraph(f"Erstellt am {rep['created']}. Läufe, Prüfungen und Tests beziehen sich auf {rep['label']}{running}; "
                   f"die Bewertung je VM zeigt den Stand bei Erstellung – nach der 3-2-1-Regel: 3 Kopien auf 2 verschiedenen "
@@ -98,7 +99,7 @@ def pdf(rep: dict, tz=None) -> bytes:
     rows, colors = [], []
     for r in rep["rows"]:
         rows.append([f"{r['name']} ({r['vmid']})", r["cluster"], backupcover.STATUS[r["state"]],
-                     datetime.fromtimestamp(r["last"], tz).strftime("%Y-%m-%d") if r["last"] else "nie",
+                     datetime.fromtimestamp(r["last"], tz).strftime(day) if r["last"] else "nie",
                      ", ".join(r["plans"]) or "–", f"{r['runs_ok']} / {r['runs_failed']}", mark[r["offsite"]],
                      mark[r["verified"]], mark[r["restored"]], "; ".join(r["gaps"])[:140]])
         colors.append([None, None, STATE_COLOR[r["state"]], None, None, "crit" if r["runs_failed"] else None,
@@ -112,10 +113,10 @@ def pdf(rep: dict, tz=None) -> bytes:
     if rep["failed_tests"] or rep["failed_checks"]:
         doc.heading("Fehlgeschlagen im Monat", 12)
         for x in rep["failed_tests"]:
-            doc.paragraph(f"{datetime.fromtimestamp(x['ts'], tz):%Y-%m-%d} Wiederherstellungstest {x['name']} "
+            doc.paragraph(f"{datetime.fromtimestamp(x['ts'], tz):{day}} Wiederherstellungstest {x['name']} "
                           f"({x['vmid']}): {x['message']}", 8.5)
         for x in rep["failed_checks"]:
-            doc.paragraph(f"{datetime.fromtimestamp(x['ts'], tz):%Y-%m-%d} Prüfung am Ziel „{x['name']}“: "
+            doc.paragraph(f"{datetime.fromtimestamp(x['ts'], tz):{day}} Prüfung am Ziel „{x['name']}“: "
                           f"{x['message']}", 8.5)
     return doc.output()
 

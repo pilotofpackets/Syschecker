@@ -44,10 +44,11 @@
     const fmt = (k, v) => v == null ? "–" : ((k === "ping" || k === "load") ? nf2 : nf1).format(v) + UNIT[k];
     let data = null, range = "1d", hover = null;
     try { range = localStorage.getItem("sc-trends-range") || "1d"; } catch (e) {}
-    const dtf = o => { try { return new Intl.DateTimeFormat(lang, Object.assign({timeZone: tz}, o)); } catch (e) { return new Intl.DateTimeFormat(lang, o); } };
-    const fTime = dtf({hour: "2-digit", minute: "2-digit"}), fDay = dtf({weekday: "short", day: "2-digit", month: "2-digit"}),
-          fDate = dtf({day: "2-digit", month: "2-digit"}), fMonth = dtf({month: "short"}),
-          fFull = dtf({weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}),
+    const dl = lang === "en" ? "en-CA" : lang;      // englisch JJJJ-MM-TT wie überall, deutsch TT.MM.JJJJ
+    const dtf = o => { o = Object.assign({hourCycle: "h23"}, o); try { return new Intl.DateTimeFormat(dl, Object.assign({timeZone: tz}, o)); } catch (e) { return new Intl.DateTimeFormat(dl, o); } };
+    const fTime = dtf({hour: "2-digit", minute: "2-digit"}), fDay = dtf({day: "2-digit", month: "2-digit", year: "numeric"}),
+          fMonth = dtf({month: "short"}),
+          fFull = dtf({weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"}),
           fDateY = dtf({day: "2-digit", month: "2-digit", year: "numeric"});
     function offset(ts) {                       // Abstand der Zeitzone zu UTC in Sekunden (für Achsen auf Mitternacht)
       try {
@@ -66,7 +67,7 @@
       const d = new Date(t * 1000);
       if (step < 86400) return fTime.format(d);
       if (step < 7 * 86400) return fDay.format(d);
-      if (step < 30 * 86400) return fDate.format(d);
+      if (step < 30 * 86400) return fDay.format(d);
       return fMonth.format(d);
     }
     function niceMax(v) {

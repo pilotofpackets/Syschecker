@@ -467,7 +467,7 @@
           {% elif g.fix == 'cleanup' %}<span class="badge" title="Ein neuerer Kernel läuft – betroffen ist nur ein altes, nicht mehr benutztes Paket">altes Paket – entfernen</span>
           {% else %}<span class="badge" title="In den Paketquellen dieser Maschine gibt es noch keine Version mit der Korrektur">noch kein Update</span>{% endif %}
           <span class="vuln-sum" title="{{ g.summary }}">{{ g.summary }}</span>
-          {% if g.published %}<span class="muted vuln-date">{{ g.published[:10] }}</span>{% endif %}
+          {% if g.published %}<span class="muted vuln-date">{{ g.published|day }}</span>{% endif %}
         </div>
         <div class="vuln-body">
           <div class="vuln-pkgs">
