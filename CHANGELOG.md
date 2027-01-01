@@ -42,6 +42,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   dort Shell-Zeichen unterbringen; jetzt werden nur echte IP-Adressen, Host- und Benutzernamen übernommen.
 - Tokens mit Umlauten o. ä. ergaben einen Serverfehler (HTTP 500) statt „ungültig“. Links zu Sicherheitsmeldungen aus
   einem eigenen OSV-Spiegel müssen mit `http(s)://` beginnen.
+- **Beispielpasswort nie übernehmen:** Blieb beim ersten Start der Platzhalter aus `deploy/.env.example` oder den
+  Anleitungen stehen, galt er als Admin-Passwort. Jetzt erzeugt syschecker dann eines und schreibt es einmal ins Protokoll.
+  Bestehende Installationen ändern sich nicht – wer den Platzhalter noch nutzt, bitte unter *Mein Konto* ändern.
 
 ## [0.17.3] – 2026-12-28
 

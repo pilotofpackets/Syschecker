@@ -220,3 +220,15 @@ def test_non_ascii_tokens_are_rejected_not_an_error(app, client):
     for token in ("tökén", "pl_ö", "ct_ü"):
         r = client.post("/api/v1/agent/enroll", json={"enroll_token": token, "machine_id": "m-1", "hostname": "x1"})
         assert r.status_code in (401, 403), token
+
+
+@pytest.mark.parametrize("password", ["bitte-aendern", "ein-langes-passwort", "a-long-password"])
+def test_example_password_is_not_accepted_as_admin_password(tmp_path, caplog, password):
+    """Die Werte stehen öffentlich im Repository (.env.example, INSTALL.md)."""
+    from syschecker_server.config import Settings
+    from syschecker_server.main import create_app
+    app = create_app(Settings(db_path=str(tmp_path / "x.db"), admin_password=password, secure_cookies=False,
+                              require_https=False))
+    r = TestClient(app).post("/login", data={"username": "admin", "password": password}, follow_redirects=False)
+    assert "session" not in r.headers.get("set-cookie", "") and "Generiertes Passwort" in caplog.text
+    assert password not in caplog.text
