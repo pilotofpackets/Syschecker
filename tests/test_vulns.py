@@ -69,6 +69,15 @@ def test_parse_advisory():
     assert adv["cves"] == "CVE-2026-1111,CVE-2026-2222" and adv["url"].startswith("https://ubuntu.com")
 
 
+def test_advisory_link_only_http():
+    """Die Adresse steht als Link auf der Seite; aus einem eigenen OSV-Spiegel könnte auch javascript:… kommen."""
+    doc = {"id": "X-1", "references": [{"type": "ADVISORY", "url": "javascript:alert(1)"}, {"type": "WEB", "url": None},
+                                       {"type": "WEB", "url": "https://example.org/x"}]}
+    assert vulns.parse_advisory(doc, "Ubuntu")[0]["url"] == "https://example.org/x"
+    doc["references"] = doc["references"][:2]
+    assert vulns.parse_advisory(doc, "Ubuntu")[0]["url"] == "https://osv.dev/vulnerability/X-1"
+
+
 def test_sync_incremental_retry_and_404(app):
     db = app.state.db
     osv = FakeOsv()

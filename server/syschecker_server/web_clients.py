@@ -47,6 +47,7 @@ def client_list(db: Database, offline_after: int, flt: str = "", at: float | Non
 def clients_page(request: Request, filter: str = "", user: str = Depends(require_web_user),
                  db: Database = Depends(get_db), settings=Depends(get_settings)):
     from . import gitprojects
+    filter = filter if filter in FILTERS else ""
     rows = client_list(db, settings.offline_after, filter)
     git_behind = gitprojects.behind_count(db)
     for h in rows:

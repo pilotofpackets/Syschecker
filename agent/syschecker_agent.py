@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.38"
+AGENT_VERSION = "0.11.39"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -5628,6 +5628,7 @@ REMOTE=""; KEEP=7; PASSFILE=""; MODE=rclone; REPO=""; SSHKEY=""; KNOWN=""; ENVFI
 # shellcheck source=/dev/null
 . "$conf"
 case "$BWLIMIT" in ''|*[!0-9]*) BWLIMIT=0 ;; esac   # Bandbreite in KiB/s (0 = unbegrenzt)
+plain=yes; [ -n "$PASSFILE" ] && plain=no           # Borg mit Passphrase: nie in ein unverschlüsseltes Repository (am Ziel ausgetauscht)
 lim=""; [ "$BWLIMIT" -gt 0 ] && lim=" – höchstens $((BWLIMIT * 8192 / 1000000)) Mbit/s"
 export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # fehlende Systempfade hinten anhängen
 # Zwischenablage leeren. KEEPLOCAL=1: der Storage ist zugleich selbst ein Sicherungsziel – dann bleibt alles liegen.
@@ -5723,7 +5724,7 @@ target_space() {                         # -> total, free, src (leer = das Ziel 
 }
 use_repo() {                             # Zugang zu Borg/Restic für die folgenden Befehle
   if [ "$MODE" = borg ]; then
-    export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+    export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=$plain
     [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
   elif [ "$MODE" = restic ]; then
     export RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD_FILE="$PASSFILE"
@@ -5772,7 +5773,7 @@ if [ "$phase" = job-end ]; then
   # Inhalt am Ziel für syschecker (Seite „Zurückholen“): nach jedem Lauf, als JSON in Stücken – Fehler stören nicht
   echo "syschecker-list-begin $MODE"
   if [ "$MODE" = borg ]; then
-    ( export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+    ( export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=$plain
       [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
       borg list --json 2>/dev/null )
   elif [ "$MODE" = restic ]; then
@@ -5787,7 +5788,7 @@ if [ "$phase" = job-end ]; then
   # Platz am Ziel: belegt von den Sicherungen, dazu gesamt und frei, wenn das Ziel es verrät (rclone about)
   used=""
   if [ "$MODE" = borg ]; then
-    used="$( (export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+    used="$( (export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=$plain
       [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
       borg info --json 2>/dev/null) | grep -o '"unique_csize": *[0-9]*' | head -n 1 | sed "$num")"
   elif [ "$MODE" = restic ]; then
@@ -5805,7 +5806,7 @@ if [ "$phase" = job-end ]; then
   mkdir -p /var/lib/syschecker
   [ -f "$state" ] && [ -z "$(find "$state" -mmin +$((CHECKDAYS * 1440 - 60)) 2>/dev/null)" ] && exit 0
   if [ "$MODE" = borg ]; then
-    export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+    export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=$plain
     [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
     if out="$(borg check --repository-only 2>&1 && borg check --archives-only --last 3 2>&1)"; then
       n="$(borg list --short 2>/dev/null | grep -c .)"
@@ -5861,7 +5862,7 @@ if [ "$RAW" = 1 ] && { [ "$MODE" = borg ] || [ "$MODE" = restic ]; }; then
   esac
 fi
 if [ "$MODE" = borg ]; then            # Borg: eigenes Archiv je Sicherung, verschlüsselt mit repokey (falls Passphrase)
-  export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+  export BORG_REPO="$REPO" BORG_RSH="ssh $ssh_opts" BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=$plain
   [ -n "$PASSFILE" ] && export BORG_PASSCOMMAND="cat $PASSFILE"
   arch="$(basename "$file")"; arch="${arch%%.*}"
   echo "syschecker-progress: Upload läuft (Borg, $(du -h "$file" | cut -f1))$lim"
@@ -6102,13 +6103,16 @@ def pve_backup_setup(params: dict) -> tuple:
             run(["restic"] + extra + ["init"], timeout=300, env=env)
         rc, so, se = run(["restic"] + extra + ["cat", "config"], timeout=300, env=env)
     elif mode == "borg":
-        env.update({"BORG_REPO": params["repo"], "BORG_RSH": ssh, "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "yes"})
+        env.update({"BORG_REPO": params["repo"], "BORG_RSH": ssh,
+                    "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "no" if files.get("pass") else "yes"})
         if files.get("pass"):
             env["BORG_PASSCOMMAND"] = "cat %s.pass" % conf
         if run(["borg", "info"], timeout=300, env=env)[0] != 0:
             run(["borg", "init", "--encryption=" + ("repokey-blake2" if files.get("pass") else "none")],
                 timeout=300, env=env)
-        rc, so, se = run(["borg", "info"], timeout=300, env=env)
+        rc, so, se = run(["borg", "info", "--json"], timeout=300, env=env)
+        if rc == 0 and files.get("pass") and re.search(r'"mode": *"none"', so):
+            rc, se = 1, "Repository ist unverschlüsselt, obwohl eine Passphrase gesetzt ist – neuen Pfad angeben"
     else:
         rc, so, se = run(["rclone", "--config", PVE_RCLONE_CONF, "lsf", "--max-depth", "1", params["remote"]],
                          timeout=300)
@@ -6177,7 +6181,8 @@ def pve_restore_fetch(params: dict) -> tuple:
         arch = name
         if not re.match(r"^vzdump-(qemu|lxc)-\d{1,9}-\d{4}_\d\d_\d\d-\d\d_\d\d_\d\d(\.raw)?$", arch):
             raise ValueError("Borg-Archiv ungültig")
-        env.update({"BORG_REPO": conf.get("REPO", ""), "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "yes"})
+        env.update({"BORG_REPO": conf.get("REPO", ""),
+                    "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "no" if conf.get("PASSFILE") else "yes"})
         if ssh:
             env["BORG_RSH"] = ssh
         if conf.get("PASSFILE"):

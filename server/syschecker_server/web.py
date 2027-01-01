@@ -19,7 +19,7 @@ from . import __version__, adminops, assets, dates, plural, auth_ext, drift, enr
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
-from .permissions import allowed_hosts, require_host
+from .permissions import allowed_hosts, require_host, require_machine
 from .db import JOB_TYPES, ROLES, Database, has_role
 from .seclog import KINDS as SECLOG_KINDS
 from .vms import ACTIONS as VM_ACTIONS
@@ -1087,10 +1087,15 @@ def host_nics(host: dict) -> list[dict]:
     return list(by_name.values())
 
 
+SSH_ADDRESS_RE = re.compile(r"[A-Za-z0-9:][A-Za-z0-9.:-]{0,252}\Z")
+SSH_USER_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}\$?\Z")
+
+
 def ssh_access(db: Database, host: dict) -> dict | None:
     """Daten für den SSH-Zugriffslink: Adresse, Port und sinnvolle Benutzer (Plan-Benutzer zuerst)."""
     address = host.get("primary_ip") or host.get("fqdn") or ""
-    if not address:
+    # alles hier meldet der Agent, und der Befehl ist zum Kopieren ins eigene Terminal gedacht: keine Shell-Zeichen
+    if not SSH_ADDRESS_RE.match(address):
         return None
     sshd = ((host.get("facts") or {}).get("hardening") or {}).get("sshd") or {}
     try:
@@ -1104,6 +1109,7 @@ def ssh_access(db: Database, host: dict) -> dict | None:
         import json as _json
         first = [u.get("name") for u in (_json.loads(plan["plan_json"]).get("users") or []) if u.get("name")]
         users = list(dict.fromkeys(first + users))
+    users = [u for u in users if SSH_USER_RE.match(u)]
     return {"address": address, "port": port, "users": users or ["root"]}
 
 
@@ -2247,6 +2253,7 @@ def provisioning_settings(default_profile: str = Form(""), pxe_unknown_action: s
 @router.post("/provisioning/machines")
 def machine_save(mac: str = Form(...), hostname: str = Form(...), profile: str = Form(""), notes: str = Form(""),
                  user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    require_machine(db, user, mac)
     try:
         hostname = hostactions.save_machine(db, mac, hostname, profile, notes)
     except ValueError as e:
@@ -2257,13 +2264,17 @@ def machine_save(mac: str = Form(...), hostname: str = Form(...), profile: str =
 @router.post("/provisioning/machines/{mac}/reinstall")
 def machine_reinstall(mac: str, enable: str = Form("1"), user: str = Depends(web_role("operator")),
                       db: Database = Depends(get_db)):
+    require_machine(db, user, mac)
     db.set_machine_reinstall(mac, enable == "1")
+    db.audit(user, "machine.reinstall" if enable == "1" else "machine.reinstall_off", mac)
     return redirect("/provisioning", msg="Neuinstallation vorgemerkt" if enable == "1" else "Neuinstallation aufgehoben")
 
 
 @router.post("/provisioning/machines/{mac}/delete")
 def machine_delete(mac: str, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    require_machine(db, user, mac)
     db.delete_machine(mac)
+    db.audit(user, "machine.delete", mac)
     return redirect("/provisioning", msg="Maschine entfernt")
 
 

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import hmac
 
 from fastapi import Depends, HTTPException, Request
 
 from . import i18n, usertz
 from .config import Settings
 from .db import Database, has_role
-from .security import hash_token, verify_session
+from .security import hash_token, same, verify_session
 
 SESSION_COOKIE = "syschecker_session"
 MFA_COOKIE = "syschecker_mfa"
@@ -91,7 +90,7 @@ def api_user(request: Request) -> dict:
             raise HTTPException(status_code=403, detail="Zwei-Faktor-Anmeldung des Kontos muss zuerst eingerichtet "
                                                         "werden")
         return ident
-    if token and hmac.compare_digest(token, request.app.state.api_token):
+    if token and same(token, request.app.state.api_token):
         if request.app.state.db.get_setting("global_api_token_disabled") == "1":
             raise HTTPException(status_code=401, detail="Globales API-Token ist deaktiviert – persönliches Token nutzen")
         i18n.remember(request, {"language": ""})

@@ -605,6 +605,7 @@ def set_ip(cluster_id: int, vmid: int, body: IpIn, user: str = Depends(api_role(
     except ValueError as e:
         raise _bad(str(e))
     _vm_or_404(db, cluster_id, vmid)
+    _require_vm(db, user, cluster_id, vmid)
     vms.set_ip_manual(db, cluster_id, vmid, ip)
     db.audit(user, "vm.ip", f"{cluster_id}/{vmid} {ip or 'automatisch'}")
     return {"ip_manual": ip}
@@ -619,6 +620,7 @@ def set_adopted(cluster_id: int, vmid: int, body: AdoptIn, user: str = Depends(a
                 db: Database = Depends(get_db)):
     """VM ohne Agent in der Serverliste führen oder wieder herausnehmen; an der VM selbst ändert sich nichts."""
     vm = _vm_or_404(db, cluster_id, vmid, templates=False)
+    _require_vm(db, user, cluster_id, vmid)
     vms.set_adopted(db, cluster_id, vmid, body.adopted)
     db.audit(user, "vm.adopt" if body.adopted else "vm.release", f"{vm['cluster']}/{vmid} {vm['name']}")
     return {"adopted": body.adopted}
@@ -634,6 +636,7 @@ def set_auto_start(cluster_id: int, vmid: int, body: AutoStartIn, user: str = De
     """Automatischer Start nach einem unerwarteten Ausfall: höchstens einmal je Ausfall, nur mit genug freiem
     Arbeitsspeicher auf dem Node, nicht nach dem Ausschalten über syschecker oder Proxmox."""
     vm = _vm_or_404(db, cluster_id, vmid, templates=False)
+    _require_vm(db, user, cluster_id, vmid)
     vms.set_auto_start(db, cluster_id, vmid, body.enabled)
     db.audit(user, "vm.auto_start", f"{vm['cluster']}/{vmid} {vm['name']}: {'an' if body.enabled else 'aus'}")
     return {"auto_start": body.enabled}

@@ -21,6 +21,7 @@ from . import catalog, hostplan, proxmox, safety, usertz, vms
 from .api import offline_reasons
 from .db import Database, has_role
 from .deps import api_role, api_user, get_db, get_settings
+from .web_proxmox import _require_vm
 
 router = APIRouter(prefix="/api/v1", tags=["vms"])
 
@@ -183,6 +184,8 @@ def vm_order_action(plan_id: int, body: VmAction, user: str = Depends(api_role("
         raise HTTPException(status_code=422, detail="action: start | shutdown | reboot | stop")
     row = _plan_or_404(db, plan_id)
     vm = _ensure_inventory(db, row)
+    if row["created_by"] != user:                    # eigene Bestellung: auch bevor sich der Agent gemeldet hat
+        _require_vm(db, user, vm["cluster_id"], vm["vmid"])
     try:
         vms.action(db, vm["cluster_id"], vm["vmid"], body.action, by=user)
     except proxmox.ProxmoxError as e:

@@ -48,7 +48,7 @@ def test_clients_export_like_servers(app, web, api, client):
     rows = json.loads(web.get("/export/hosts.json").content)
     assert {r["Rolle"] for r in rows} == {"Client", "Server"}
     # Filterknopf der Clients-Seite wird mitgenommen
-    assert "runExport(this, 'client', 'clientfilter', 'away')" in web.get("/clients?filter=away").text
+    assert """runExport(this, "client", "clientfilter", "away")""" in web.get("/clients?filter=away").text
     assert json.loads(web.get("/export/hosts.json?role=client&filter=away").content) == []
     assert web.get("/export/hosts.json?role=quatsch").status_code in (303, 307, 200)
     r = api.get("/api/v1/exports/hosts?role=client").json()
