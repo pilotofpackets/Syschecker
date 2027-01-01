@@ -19,7 +19,7 @@ from . import __version__, adminops, assets, dates, plural, auth_ext, drift, enr
 from .api import DIAG_TOPICS, PROFILE_NAME_RE, ROLE_FILTERS, diag_topics_for, host_status, offline_reasons, select_hosts, validate_job
 from .cryptutil import is_crypt_hash, sha512_crypt
 from .groups import list_groups
-from .permissions import allowed_hosts, require_host
+from .permissions import allowed_hosts, require_host, require_machine
 from .db import JOB_TYPES, ROLES, Database, has_role
 from .seclog import KINDS as SECLOG_KINDS
 from .vms import ACTIONS as VM_ACTIONS
@@ -2247,6 +2247,7 @@ def provisioning_settings(default_profile: str = Form(""), pxe_unknown_action: s
 @router.post("/provisioning/machines")
 def machine_save(mac: str = Form(...), hostname: str = Form(...), profile: str = Form(""), notes: str = Form(""),
                  user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    require_machine(db, user, mac)
     try:
         hostname = hostactions.save_machine(db, mac, hostname, profile, notes)
     except ValueError as e:
@@ -2257,13 +2258,17 @@ def machine_save(mac: str = Form(...), hostname: str = Form(...), profile: str =
 @router.post("/provisioning/machines/{mac}/reinstall")
 def machine_reinstall(mac: str, enable: str = Form("1"), user: str = Depends(web_role("operator")),
                       db: Database = Depends(get_db)):
+    require_machine(db, user, mac)
     db.set_machine_reinstall(mac, enable == "1")
+    db.audit(user, "machine.reinstall" if enable == "1" else "machine.reinstall_off", mac)
     return redirect("/provisioning", msg="Neuinstallation vorgemerkt" if enable == "1" else "Neuinstallation aufgehoben")
 
 
 @router.post("/provisioning/machines/{mac}/delete")
 def machine_delete(mac: str, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    require_machine(db, user, mac)
     db.delete_machine(mac)
+    db.audit(user, "machine.delete", mac)
     return redirect("/provisioning", msg="Maschine entfernt")
 
 

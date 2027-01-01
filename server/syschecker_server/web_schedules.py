@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from . import dates, groups, i18n, scheduling
 from .db import JOB_TYPES, Database
 from .deps import get_db, get_settings, require_web_user, web_role
+from .permissions import require_schedule
 from .web import redirect, render
 from .plural import count as pl_count
 
@@ -199,8 +200,11 @@ async def schedule_create(request: Request, user: str = Depends(web_role("operat
         except ValueError:
             data["name"] = "Zeitplan"
     sid = int(data.get("id") or 0) or None
-    if sid and not db.one("SELECT id FROM schedules WHERE id = ?", (sid,)):
+    old = db.one("SELECT * FROM schedules WHERE id = ?", (sid,)) if sid else None
+    if sid and not old:
         raise HTTPException(status_code=404)
+    if old:
+        require_schedule(db, user, old)
     back = f"/schedules?edit={sid}" if sid else "/schedules#dlg-sched"
     try:
         s = scheduling.clean_schedule(data, db)
@@ -218,6 +222,7 @@ def schedule_action(sid: int, action: str, request: Request, user: str = Depends
     s = db.one("SELECT * FROM schedules WHERE id = ?", (sid,))
     if not s:
         raise HTTPException(status_code=404)
+    require_schedule(db, user, s)
     if action == "toggle":
         db.execute("UPDATE schedules SET enabled = 1 - enabled WHERE id = ?", (sid,))
         msg = "Zeitplan " + ("pausiert" if s["enabled"] else "aktiviert")

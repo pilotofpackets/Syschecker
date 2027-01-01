@@ -33,6 +33,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ### Sicherheit
 - **Clients-Seite:** Ein präparierter Link (`/clients?filter=…`) konnte im Dialog *Exportieren* fremdes JavaScript mit den
   Rechten der angemeldeten Person ausführen. Unbekannte Filter werden jetzt ignoriert, Werte im Skript sicher kodiert.
+- **Operatoren mit Hostgruppen** konnten an einigen Stellen auch fremde Hosts steuern: bestehende Zeitpläne und Rollouts
+  für alle Hosts ausführen, ändern oder löschen, Baupläne und PXE-Einträge fremder Maschinen zur Neuinstallation vormerken
+  und über die API VMs ein- und ausschalten (`/api/v1/vms/{id}/actions`), ihren automatischen Start, ihre IP und ihren
+  Platz in der Serverliste ändern. Überall gilt jetzt dieselbe Prüfung wie bei Jobs. Admins und Operatoren ohne Gruppen
+  sind nicht betroffen.
 
 ## [0.17.3] – 2026-12-28
 

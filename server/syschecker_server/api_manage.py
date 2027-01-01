@@ -15,7 +15,7 @@ from . import backuptargets, changes, hostplan, pkgcatalog, pkgsearch, usertz, v
 from .api import redact, select_hosts
 from .db import Database
 from .deps import api_role, api_user, get_db
-from .permissions import allowed_hosts
+from .permissions import allowed_hosts, require_plan
 from .plural import count as pl_count
 
 router = APIRouter(prefix="/api/v1")
@@ -593,6 +593,7 @@ def plan_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("
     host_id = body.get("host_id") if plan["method"] == "agent" else None
     if host_id and not db.get_host(host_id):
         raise HTTPException(status_code=400, detail="host_id unbekannt")
+    require_plan(db, user, None, host_id)
     plan_id = db.save_plan(plan, user, None, host_id=host_id)
     from .web_plans import owner_to_host
     owner_to_host(db, plan_id, plan, host_id)
@@ -666,6 +667,7 @@ def plan_update(plan_id: int, body: dict[str, Any] = Body(...), user: str = Depe
     old = db.get_plan(plan_id)
     if not old:
         raise HTTPException(status_code=404, detail="Bauplan nicht gefunden")
+    require_plan(db, user, old)
     raw = dict(body)
     old_hashes = {u.get("name"): u.get("password_hash") for u in old["plan"].get("users") or []}
     users = []
@@ -705,8 +707,10 @@ def plan_update(plan_id: int, body: dict[str, Any] = Body(...), user: str = Depe
 @router.delete("/plans/{plan_id}", tags=["plans"])
 def plan_delete(plan_id: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     """Nur den Bauplan löschen – VM/Maschine bleiben unverändert (VM löschen: DELETE /vms/{id})."""
-    if not db.get_plan(plan_id):
+    row = db.get_plan(plan_id)
+    if not row:
         raise HTTPException(status_code=404, detail="Bauplan nicht gefunden")
+    require_plan(db, user, row)
     db.execute("DELETE FROM host_plans WHERE id = ?", (plan_id,))
     db.audit(user, "plan.delete", f"{plan_id} (API)")
     return {"ok": True}

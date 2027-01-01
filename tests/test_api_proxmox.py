@@ -190,6 +190,11 @@ def test_actions_snapshots_delete(app, api, web, pve):
     web.post("/users/otto", data={"role": "operator", "groups_set": "1", "host_groups": ["Team A"]})
     assert o.post(base + "/actions", json={"action": "stop"}).status_code == 403
     assert o.post(base + "/snapshots", json={"name": "otto-zwei"}).status_code == 403
+    assert o.put(base + "/auto-start", json={"enabled": True}).status_code == 403
+    assert o.put(base + "/adopted", json={"adopted": True}).status_code == 403
+    assert o.put(base + "/ip", json={"ip": "10.0.0.1"}).status_code == 403
+    vm = vms.get_vm(db, cid, 100)
+    assert not vm["auto_start"] and not vm["ip_manual"]
 
     # Löschen nur mit Namen; laufende VM wird erst gestoppt
     assert api.delete(base + "?confirm_name=falsch").status_code == 400 and 100 in pve.vms
