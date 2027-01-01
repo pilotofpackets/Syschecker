@@ -38,6 +38,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   und über die API VMs ein- und ausschalten (`/api/v1/vms/{id}/actions`), ihren automatischen Start, ihre IP und ihren
   Platz in der Serverliste ändern. Überall gilt jetzt dieselbe Prüfung wie bei Jobs. Admins und Operatoren ohne Gruppen
   sind nicht betroffen.
+- **SSH-Befehl zum Kopieren** (*Server → Übersicht*): Adresse und Benutzer meldet der Agent. Ein übernommener Host konnte
+  dort Shell-Zeichen unterbringen; jetzt werden nur echte IP-Adressen, Host- und Benutzernamen übernommen.
+- Tokens mit Umlauten o. ä. ergaben einen Serverfehler (HTTP 500) statt „ungültig“. Links zu Sicherheitsmeldungen aus
+  einem eigenen OSV-Spiegel müssen mit `http(s)://` beginnen.
 
 ## [0.17.3] – 2026-12-28
 

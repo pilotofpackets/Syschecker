@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import secrets
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -12,7 +11,7 @@ from . import adminops, auth_ext
 from .db import ROLES, Database
 from .deps import get_db, get_settings, web_role
 from .groups import list_groups
-from .security import local_path, sign_session, verify_session
+from .security import local_path, same, sign_session, verify_session
 from .web import _ip_locked_message, _start_session, redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -60,7 +59,7 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
     flow = auth_ext.decode_flow(payload or "")
     if error:
         return _fail(request, f"Anmeldung beim Identity Provider abgebrochen: {error_description or error}")
-    if not flow or not state or not secrets.compare_digest(state, flow["state"]) or not code:
+    if not flow or not state or not same(state, flow["state"]) or not code:
         db.audit(None, "login.sso_failed", f"{ip}: state ungültig/abgelaufen")
         return _fail(request, "SSO-Anmeldung abgelaufen oder ungültig – bitte erneut versuchen")
     try:

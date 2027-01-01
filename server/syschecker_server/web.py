@@ -1087,10 +1087,15 @@ def host_nics(host: dict) -> list[dict]:
     return list(by_name.values())
 
 
+SSH_ADDRESS_RE = re.compile(r"[A-Za-z0-9:][A-Za-z0-9.:-]{0,252}\Z")
+SSH_USER_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}\$?\Z")
+
+
 def ssh_access(db: Database, host: dict) -> dict | None:
     """Daten für den SSH-Zugriffslink: Adresse, Port und sinnvolle Benutzer (Plan-Benutzer zuerst)."""
     address = host.get("primary_ip") or host.get("fqdn") or ""
-    if not address:
+    # alles hier meldet der Agent, und der Befehl ist zum Kopieren ins eigene Terminal gedacht: keine Shell-Zeichen
+    if not SSH_ADDRESS_RE.match(address):
         return None
     sshd = ((host.get("facts") or {}).get("hardening") or {}).get("sshd") or {}
     try:
@@ -1104,6 +1109,7 @@ def ssh_access(db: Database, host: dict) -> dict | None:
         import json as _json
         first = [u.get("name") for u in (_json.loads(plan["plan_json"]).get("users") or []) if u.get("name")]
         users = list(dict.fromkeys(first + users))
+    users = [u for u in users if SSH_USER_RE.match(u)]
     return {"address": address, "port": port, "users": users or ["root"]}
 
 
