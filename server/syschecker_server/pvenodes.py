@@ -18,8 +18,8 @@ from . import backuptargets
 from .backuptargets import HOOK_SCRIPT, RCLONE_CONF
 from .db import Database, now
 
-MIN_AGENT = "0.11.37"          # bringt den Upload-Hook mit, der die Zwischenablage nach jeder Sicherung leert und vorher
-                               # den Platz am Ziel prüft; ältere schreiben einen alten Hook
+MIN_AGENT = "0.11.39"          # bringt den Upload-Hook mit, der bei Borg mit Passphrase unverschlüsselte Repositorys ablehnt;
+                               # ältere schreiben einen alten Hook
 HOOK_SHA = hashlib.sha256(HOOK_SCRIPT.encode()).hexdigest()[:12]
 
 

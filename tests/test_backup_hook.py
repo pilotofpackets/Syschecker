@@ -477,3 +477,32 @@ def test_backup_start_goes_on_after_cleanup_or_with_room(env, tmp_path):
     assert rc == 0 and "FEHLER" not in out and "prune" not in calls()
     (tmp_path / "bin" / "rclone").write_text("#!/bin/bash\nexit 1\n")         # Ziel verrät nichts: sichern
     assert env["run"]("backup-start", SPACE_CONF)[0] == 0
+
+
+@pytest.mark.parametrize("phase", ["backup-start", "backup-end", "job-end"])
+@pytest.mark.parametrize("passphrase", [True, False])
+def test_borg_with_passphrase_refuses_unencrypted_repository(env, tmp_path, phase, passphrase):
+    """Mit Passphrase darf Borg kein unbekanntes, unverschlüsseltes Repository annehmen (am Ziel ausgetauscht)."""
+    log = tmp_path / "borg-env.log"
+    (tmp_path / "bin" / "borg").write_text(f"#!/bin/bash\necho \"$1 $BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK\" >> {log}\n")
+    (tmp_path / "bin" / "ssh").write_text("#!/bin/bash\nprintf 'Filesystem 1M-blocks Used Available\\nx 1000000 1 999999\\n'\n")
+    (tmp_path / "bin" / "ssh").chmod(0o755)
+    conf = "MODE=borg\nREPO=ssh://u1@u1.your-storagebox.de:23/./b\nKEEP=7\nSSHKEY=/k\nKNOWN=/h\n"
+    env["run"](phase, conf + ("PASSFILE=/p\n" if passphrase else ""), storage="stage-borg")
+    calls = [line.split() for line in log.read_text().splitlines()]
+    assert calls and {value for _, value in calls} == {"no" if passphrase else "yes"}
+
+
+def test_borg_commands_to_copy_refuse_unencrypted_repository():
+    cfg = {"via_storage": "stage", "borg_host": "h", "borg_port": 22, "borg_user": "u", "borg_path": "r", "keep": 7,
+           "borg_key": "", "borg_known_host": "ssh-ed25519 AAAA", "encrypt_pass": "lange-passphrase"}
+    t = {"id": 1, "type": "borg", "name": "B", "cfg": cfg}
+    item = {"id": "vzdump-qemu-100-2026_11_11-01_00_00", "name": "vzdump-qemu-100-2026_11_11-01_00_00"}
+    refuse = "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=no"
+    script = backuptargets.install_script(t)
+    assert refuse in script and """grep -q '"mode": *"none"'""" in script
+    assert refuse in backuptargets.restore_commands(t, item)
+    cfg["encrypt_pass"] = ""
+    script = backuptargets.install_script(t)
+    assert refuse not in script and '"none"' not in script
+    assert refuse not in backuptargets.restore_commands(t, item)

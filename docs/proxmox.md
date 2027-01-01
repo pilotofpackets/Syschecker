@@ -355,7 +355,7 @@ Oben steht der Anteil vollständig gesicherter VMs und wie viele eine Kopie auß
    **Borg** verschlüsselt selbst (`repokey-blake2`, Schlüssel im Repository, geschützt durch die Passphrase; die Einrichtung exportiert ihn zusätzlich nach `/etc/syschecker/borg-key-<Zwischenablage>.txt` – mit der Passphrase sicher aufheben). **Restic** verschlüsselt immer, das Passwort ist Pflicht; Zugangsdaten für S3/B2 usw. als Umgebungsvariablen (`AWS_ACCESS_KEY_ID=…`). **Rclone**: Ziel auf einem beliebigen Rechner mit `rclone config` einrichten, Abschnitt aus `rclone config show NAME` einfügen; verschlüsselt wird wie bei S3 mit openssl.
    Bei Borg und Restic ist die Datei in der Zwischenablage unkomprimiert – dort reicht Platz für die größte VM (mit Rohabbildern etwa das Doppelte, sonst fällt der Hook auf die `.vma`-Datei zurück).
 3. Nach dem Speichern kommt die Seite **Nodes einrichten**. Zwei Wege:
-   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.37, siehe
+   - **Automatisch** (empfohlen), wenn auf den Proxmox-Nodes der syschecker-Agent läuft (ab 0.11.39, siehe
      [Geschützte Proxmox-Nodes](#geschützte-proxmox-nodes)): **Auf allen Nodes einrichten** bzw. je Node
      **Einrichten**. Der Agent erledigt dasselbe wie die Befehle unten. Die Seite und die Ziel-Karte zeigen den Stand je
      Node: *eingerichtet*, *läuft*, *Fehler* (mit Protokoll unter Jobs) oder *veraltet*. Veraltet heißt: Das Ziel wurde
@@ -405,7 +405,7 @@ Je externem Ziel (Schritt 3 im Ziel-Formular, per API `bwlimit` und `window`):
 
 Die Ziel-Karte zeigt beides unter *Grenzen*. Die Bandbreite gilt erst, nachdem das Ziel auf den Nodes **erneut
 eingerichtet** wurde (die Karte zeigt die Nodes dann als *veraltet*). Für die automatische Einrichtung braucht der
-Node den Agent ab 0.11.37 – vorher auf der Host-Seite des Nodes *Nur den Agent aktualisieren*.
+Node den Agent ab 0.11.39 – vorher auf der Host-Seite des Nodes *Nur den Agent aktualisieren*.
 
 ### Zwischenablage: Platz prüfen und leeren
 
