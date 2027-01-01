@@ -104,8 +104,8 @@ def _severity(doc: dict) -> str:
 
 def parse_advisory(doc: dict, bucket: str) -> tuple[dict, list[tuple]]:
     """OSV-Dokument -> (Meldung, [(ökosystem, quellpaket, introduced, fixed)])."""
-    url = next((r.get("url") for r in doc.get("references") or [] if r.get("type") == "ADVISORY"), "") or \
-        next((r.get("url") for r in doc.get("references") or []), "")
+    refs = [r for r in doc.get("references") or [] if str(r.get("url") or "").startswith(("https://", "http://"))]
+    url = next((r["url"] for r in refs if r.get("type") == "ADVISORY"), "") or next((r["url"] for r in refs), "")
     adv = {"id": doc["id"], "bucket": bucket, "summary": (doc.get("summary") or doc.get("details") or "")[:300],
            "cves": ",".join(_cves(doc)), "severity": _severity(doc), "published": doc.get("published") or "",
            "modified": doc.get("modified") or "", "url": url or f"https://osv.dev/vulnerability/{doc['id']}"}
