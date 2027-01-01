@@ -1619,6 +1619,7 @@
  },
  "strings": {
   "Beginn der Rotation als Datum TT.MM.JJJJ": "Start of the rotation as a date YYYY-MM-DD",
+  "Dieser Zeitplan gilt nicht nur für Hosts deiner Gruppen": "This schedule doesn't only apply to hosts in your groups",
   "Hardware, Seriennummer, System und Support-Ende melden die Agents. Inventarnummer, Händler, Garantie und Standort pflegst du hier (✎ je Zeile) oder per CSV-Import.": "Hardware, serial number, system and end of support are reported by the agents. You maintain inventory number, supplier, warranty and location here (✎ per row) or via CSV import.",
   "Händler": "Supplier",
   "Inventar aller Rechner (Filter role, os, Suche q). format=csv: Tabelle wie die Seite (Semikolon), Datum als JJJJ-MM-TT für andere Programme.": "Inventory of all machines (filters role, os, search q). format=csv: table like the page (semicolon), dates as YYYY-MM-DD for other programs.",
@@ -1626,6 +1627,7 @@
   "TT.MM.JJJJ": "YYYY-MM-DD",
   "TT.MM.JJJJ HH:MM": "YYYY-MM-DD HH:MM",
   "Tag und Uhrzeit als TT.MM.JJJJ HH:MM angeben": "Enter day and time as YYYY-MM-DD HH:MM",
+  "Zu diesem Rollout gehören Hosts außerhalb deiner Gruppen": "This rollout includes hosts outside your groups",
   "händler": "supplier",
   "{\"csv\": \"Name;Inventarnummer;Händler;Anschaffung;Garantie bis\\npc-0815;INV-123;Muster IT;01.03.2024;01.03.2027\"} – zugeordnet über Name oder Seriennummer.": "{\"csv\": \"Name;Inventory number;Supplier;Purchase;Warranty until\\npc-0815;INV-123;Example IT;2024-03-01;2027-03-01\"} – matched by name or serial number.",
   "Automatisch gestartet von syschecker.": "Started automatically by syschecker.",
