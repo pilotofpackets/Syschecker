@@ -79,3 +79,11 @@ def require_machine(db: Database, username: str, mac: str) -> None:
     for r in db.query("SELECT host_id, plan_json FROM host_plans WHERE host_id IS NOT NULL"):
         if normalize_mac(json.loads(r["plan_json"]).get("mac") or "") == mac:
             require_host(db, username, r["host_id"])
+
+
+def require_vm_policy(db: Database, username: str, policy: dict) -> None:
+    """VM-Plan (Sicherung, Snapshot, Wiederherstellungstest): alle VMs müssen zu Hosts der Gruppen gehören."""
+    from .vmpolicy import vms_for
+    ids = allowed_ids(db, username)
+    if ids is not None and any(vm["host_id"] not in ids for vm in vms_for(db, policy["target"])):
+        raise HTTPException(status_code=403, detail="Zu diesem Plan gehören VMs außerhalb deiner Gruppen")

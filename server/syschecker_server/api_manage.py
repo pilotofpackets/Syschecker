@@ -15,7 +15,7 @@ from . import backuptargets, changes, hostplan, pkgcatalog, pkgsearch, usertz, v
 from .api import redact, select_hosts
 from .db import Database
 from .deps import api_role, api_user, get_db
-from .permissions import allowed_hosts, require_plan
+from .permissions import allowed_hosts, require_plan, require_vm_policy
 from .plural import count as pl_count
 
 router = APIRouter(prefix="/api/v1")
@@ -461,6 +461,7 @@ def policy_run(pid: int, user: str = Depends(api_role("operator")), db: Database
     p = db.one("SELECT * FROM vm_policies WHERE id = ?", (pid,))
     if not p:
         raise HTTPException(status_code=404, detail="Plan nicht gefunden")
+    require_vm_policy(db, user, p)
     if not vmpolicy.start(db, p, by=user):
         raise HTTPException(status_code=409, detail="Plan läuft bereits")
     db.audit(user, "vm_policy.run", p["name"])

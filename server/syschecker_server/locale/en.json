@@ -1627,6 +1627,7 @@
   "TT.MM.JJJJ": "YYYY-MM-DD",
   "TT.MM.JJJJ HH:MM": "YYYY-MM-DD HH:MM",
   "Tag und Uhrzeit als TT.MM.JJJJ HH:MM angeben": "Enter day and time as YYYY-MM-DD HH:MM",
+  "Zu diesem Plan gehören VMs außerhalb deiner Gruppen": "This policy includes VMs outside your groups",
   "Zu diesem Rollout gehören Hosts außerhalb deiner Gruppen": "This rollout includes hosts outside your groups",
   "händler": "supplier",
   "{\"csv\": \"Name;Inventarnummer;Händler;Anschaffung;Garantie bis\\npc-0815;INV-123;Muster IT;01.03.2024;01.03.2027\"} – zugeordnet über Name oder Seriennummer.": "{\"csv\": \"Name;Inventory number;Supplier;Purchase;Warranty until\\npc-0815;INV-123;Example IT;2024-03-01;2027-03-01\"} – matched by name or serial number.",

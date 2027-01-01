@@ -132,3 +132,27 @@ def test_group_operator_cannot_reinstall_foreign_machines(app, web, team_a):
     assert t.post(f"/api/v1/provisioning/machines/{new}/reinstall").status_code == 200
     db.execute("UPDATE host_plans SET host_id = ?, plan_json = ? WHERE id = ?", (team_a["mine"], json.dumps(plan), pid))
     assert t.delete(f"/api/v1/plans/{pid}").status_code == 200
+
+
+def test_group_operator_cannot_run_policy_with_foreign_vms(app, web, team_a, monkeypatch):
+    from syschecker_server import vmpolicy
+    db, o, t, started = app.state.db, team_a["web"], team_a["api"], []
+    monkeypatch.setattr(vmpolicy, "start", lambda db, p, by="": started.append(by) or True)
+    db.execute("INSERT INTO proxmox_clusters(id, name, config_json, created_at) VALUES (1, 'pve', '{}', 0)")
+    for vmid, host_id in ((101, team_a["mine"]), (102, team_a["other"]), (103, None)):
+        db.execute("INSERT INTO proxmox_vms(cluster_id, vmid, kind, node, name, status, template, host_id, updated_at) "
+                   "VALUES (1, ?, 'qemu', 'pve1', 'vm', 'running', 0, ?, 0)", (vmid, host_id))
+
+    def policy(target):
+        return db.execute("INSERT INTO vm_policies(name, kind, target, keep, created_at) VALUES (?, 'snapshot', ?, 3, 0)",
+                          (target, target)).lastrowid
+    for target in ("all", "vms:1/101,1/102", "vms:1/103"):         # fremde VM bzw. VM ohne bekannten Host
+        pid = policy(target)
+        assert o.post(f"/vm-policies/{pid}/run", follow_redirects=False).status_code == 403
+        assert t.post(f"/api/v1/vm-policies/{pid}/run").status_code == 403
+    assert started == []
+    own = policy("vms:1/101")
+    assert o.post(f"/vm-policies/{own}/run", follow_redirects=False).status_code == 303
+    assert t.post(f"/api/v1/vm-policies/{own}/run").status_code == 200
+    web.post(f"/vm-policies/{policy('all')}/run")                     # Admin: wie bisher
+    assert len(started) == 3
