@@ -1,5 +1,8 @@
 """Härtung Web/Anmeldung (Review): XSS, Token-Nebenwirkungen, Geheimnisse, 2FA, Sitzungen."""
 
+from html.parser import HTMLParser
+
+import pytest
 from fastapi.testclient import TestClient
 
 from conftest import enroll, make_report
@@ -155,3 +158,33 @@ def test_failed_logins_are_slowed_down(real_login_cost, app, monkeypatch):
     TestClient(app).post("/login", data={"username": "admin", "password": "falsch"})
     TestClient(app).post("/api/v1/auth/login", json={"username": "admin", "password": "falsch", "device_name": "x"})
     assert waited == [1.0, 1.0]
+
+
+class _Handlers(HTMLParser):
+    """Inhalt aller Ereignis-Attribute (onsubmit, onclick …) so, wie ihn der Browser ausführt (Entitäten aufgelöst)."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.code = []
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        self.code += [v or "" for k, v in attrs if k.startswith("on")]
+
+
+@pytest.mark.parametrize("value", ["');alert(1);//", '");alert(1);//', "\\');alert(1)//", "x' onfocus='alert(1)"])
+def test_clients_filter_cannot_inject_script(web, value):
+    """?filter=… landete im JavaScript des Export-Dialogs: HTML-Maskierung genügt dort nicht, der Browser löst sie vor
+    dem Ausführen wieder auf."""
+    r = web.get("/clients", params={"filter": value})
+    assert r.status_code == 200
+    handlers = _Handlers(r.text).code
+    assert any("runExport(" in c for c in handlers) and not any("alert(1)" in c for c in handlers)
+
+
+def test_export_dialog_masks_values_for_javascript():
+    """Auch ohne Prüfung auf der Seite bleibt der Wert im Makro eine Zeichenkette."""
+    from syschecker_server.web import templates
+    macro = templates.env.get_template("_macros.html").module.export_dialog
+    code = next(c for c in _Handlers(str(macro("client", "Clients", "x", "');alert(1);//"))).code if "runExport(" in c)
+    assert "');" not in code and code.endswith("\\u0027);alert(1);//\")")

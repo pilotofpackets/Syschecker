@@ -30,6 +30,10 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   früher verlorenen zurück – beim Entsperren von selbst, sonst mit einem Knopf im Reiter *Konten*.
 - **Benutzer bearbeiten** zeigt bei *sudo* und *SSH-Anmeldung mit Passwort* den jetzigen Stand statt nur „unverändert“.
 
+### Sicherheit
+- **Clients-Seite:** Ein präparierter Link (`/clients?filter=…`) konnte im Dialog *Exportieren* fremdes JavaScript mit den
+  Rechten der angemeldeten Person ausführen. Unbekannte Filter werden jetzt ignoriert, Werte im Skript sicher kodiert.
+
 ## [0.17.3] – 2026-12-28
 
 Linux-Agent 0.11.38. **Nach dem Update:** auf den Linux-Servern *Nur den Agent aktualisieren*, auch auf den Proxmox-Nodes.
