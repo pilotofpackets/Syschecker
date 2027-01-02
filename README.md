@@ -36,6 +36,7 @@ Zentrale Verwaltung und Überwachung von Linux-Maschinen – mit Zero-Touch-Inst
 - **Hostgruppen**: nach Diensten/Paketen, Tags, Profilen, Kategorien, Hostnamen-Mustern oder fest zugewiesen – z. B. „alle Reverse-Proxys“
 - **Updates und Neustarts in Wellen**: erst eine Testgruppe, dann z. B. die Reverse-Proxys **einzeln nacheinander** (erst wenn der vorige wieder online ist), dann der Rest; hält bei Fehlern an
 - **Git-Projekte auf Servern**: Anwendungen aus GitHub & Co. binden oder klonen, auf Wunsch einmal eingerichtet und auf mehreren Maschinen gleich (z. B. drei Webserver, nacheinander aktualisiert), Stand abgleichen (neue Commits, lokale Änderungen), `git pull` plus Startskript per Knopf oder automatisch, öffentliche Repositories per https, private per SSH mit Deploy-Key je Projekt (danach geht auch ein normales `git pull` ohne Rückfrage) – nur in per `git_roots` freigegebenen Verzeichnissen (Freigabe auch direkt aus syschecker), siehe [docs/git.md](docs/git.md)
+- **Dienstzugang**: eingeschränktes Linux-Konto, mit dem ein anderes System per SSH genau einen Befehl ausführen darf, mit Vorschau, auch in Profil und Bauplan, siehe [docs/dienstzugang.md](docs/dienstzugang.md)
 - **App für iPhone und iPad** (eigenes Repository, Android folgt): dieselben Funktionen und Rechte wie im Web, Koppeln per QR-Code, Anmeldung mit 2FA und Face ID, Geräteverwaltung, Mitteilungen per Hintergrundabruf, **Apple Push ohne Inhalte** und **Local Push im Firmen-WLAN** – nur im LAN/VPN, siehe [docs/app.md](docs/app.md)
 - **Benutzer & Rollen**: Betrachter, Operator, Admin, mit Audit-Log; **Rechte pro Hostgruppe**; Anmeldung über **LDAP/Active Directory oder SSO (OpenID Connect)**, siehe [docs/anmeldung.md](docs/anmeldung.md)
 - **Berichte & Export**: CSV und JSON (Hosts, Host-Details, Updates, Pakete, Dienste, Konten, Netzwerk, Lücken, Zustand, Kennzahlen) und **monatlicher Patch-Bericht als PDF** – auch automatisch per E-Mail
@@ -299,6 +300,7 @@ Der Agent führt **ausschließlich** diese Job-Typen aus. Beliebige Shell-Befehl
 | `compose_update` | `docker compose pull && up -d` | |
 | `image_prune` | ungenutzte (dangling) Images entfernen | |
 | `user_ensure` | Benutzer anlegen/anpassen (Gruppen, Shell, Passwort-Hash, SSH-Keys, sudo) – nie root/Systemkonten; mit `locked: true` als gesperrtes Konto ohne Zugangsdaten (Pflichtbenutzer laut Profil) | |
+| `service_access` | Dienstzugang prüfen, anlegen, ändern, entfernen ([docs/dienstzugang.md](docs/dienstzugang.md)) – nicht über den allgemeinen Job-Endpunkt, sondern über `/api/v1/hosts/{id}/service-access` | |
 | `network_apply` | Netzwerk aus dem Bauplan schreiben, mit automatischer Rückabwicklung nach 90 s | |
 | `cron_set` | Cronjob (de)aktivieren, Zeitplan ändern; Befehl nur mit `allow_cron_command_edit` | |
 | `autoupdate_set` | automatische OS-Updates (unattended-upgrades / dnf-automatic) ein/aus | |

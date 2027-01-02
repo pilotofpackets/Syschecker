@@ -1882,3 +1882,15 @@ a.dist-item:hover { background: var(--hover); text-decoration: none; }
 @media (max-width: 640px) { .ev-table { table-layout: fixed; } .ev-table th, .ev-table td { padding-left: 4px; padding-right: 4px; overflow-wrap: anywhere; }
   .ev-table th:not(:first-child), .ev-table td:not(:first-child) { width: 60px; } }
 .ev-table td { vertical-align: middle; } .ev-table input[type=checkbox] { width: 18px; height: 18px; margin: 0; vertical-align: middle; }
+/* Dienstzugang */
+.access-sw { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0 0; }
+.access-sw > .switch { flex: none; margin-top: 2px; }
+.access-sw small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.access-box > .access-tpl { margin-bottom: 16px; }
+.access-box textarea.mono { width: 100%; }
+.access-box textarea[wrap=off] { overflow-x: auto; }
+pre.cmd.access-cmd { max-height: 320px; overflow: auto; padding-right: 92px; }
+.access-facts dd > pre + pre { margin-top: 6px; }
+.access-facts dd { min-width: 0; }
+.wrap-any { overflow-wrap: anywhere; }
+.btn-row.right { justify-content: flex-end; }

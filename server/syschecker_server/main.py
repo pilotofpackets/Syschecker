@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from . import (__version__, api, assets, recovery, staging, standby, i18n, userexpiry, usertz, api_admin, api_app, api_git, gitprojects, gitsets, api_hosts, api_manage, api_proxmox, api_reports, api_schedules, api_vms, backup, categories, cleanup, clients, discovery, eol, provisioning, restore, restoretest, rollouts, safety, updateguard, vmbackup, vmwatch,
                vmmove, vmpolicy, pvemon, storagebox, trends, oncall, api_oncall, web_setup,
                tlsctx, vms, vulns, web, web_admin, web_auth, web_cron, web_groups, web_health, web_inventory, web_plans,
-               web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
+               web_access, web_baseline, web_changes, web_files, web_forward, web_proxmox, web_reports, web_rollouts,
                appupdates, macos, roles, web_about, web_app, web_git, web_apps, web_inventory_list, web_seclog, web_clients, web_discovery, web_ipam, web_pkg, web_pvemon, web_schedules, web_server, web_teams, web_vmpolicy, web_windows,
                web_vulns, web_oncall)
 from .config import Settings
@@ -314,6 +314,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(web_groups.router)
     app.include_router(web_rollouts.router)
     app.include_router(web_changes.router)
+    app.include_router(web_access.router)
     app.include_router(web_server.router)
     app.include_router(web_windows.router)         # vor web_pkg: /package-catalog/windows/…
     app.include_router(web_windows.api)

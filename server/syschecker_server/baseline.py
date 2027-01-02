@@ -159,6 +159,16 @@ def c_x11(ctx):
     return (PASS, "X11Forwarding no") if v == "no" else (PARTIAL, "X11Forwarding yes")
 
 
+def c_service_access(ctx):
+    from .serviceaccess import OPEN_CODES, reported
+    items = reported(ctx["host"])
+    if not items:
+        return NA, "keine Dienstzugänge"
+    bad = [f"{e['name']}: {p['text']}" for e in items for p in e["problems"] if p["code"] in OPEN_CODES]
+    return (FAIL, "; ".join(bad[:3])) if bad else \
+        (PASS, f"{pl_count(len(items), 'Dienstzugang darf|Dienstzugänge dürfen')} nur den eigenen Befehl")
+
+
 # id: (Titel, Gewicht, Prüfung)
 CHECKS = {
     "ssh_root": ("SSH: kein Root-Login mit Passwort", 3, c_root_login),
@@ -169,6 +179,7 @@ CHECKS = {
     "empty_passwords": ("Keine Konten ohne Passwort", 3, c_empty_passwords),
     "uid0": ("Nur root hat UID 0", 3, c_uid0),
     "sudo_nopasswd": ("sudo nicht ohne Passwort für alles", 1, c_sudo_nopasswd),
+    "service_access": ("Dienstzugänge auf ihren Befehl beschränkt", 2, c_service_access),
     "patches": ("Sicherheitsupdates eingespielt", 3, c_patches),
     "reboot": ("Kein Neustart ausstehend", 1, c_reboot),
     "eol": ("Betriebssystem mit Support", 3, c_eol),
@@ -514,6 +525,8 @@ PLAIN = {
              "Versteckte zweite Administrator-Konten sind ein typisches Zeichen für einen Einbruch."),
     "sudo_nopasswd": ("access", "Admin-Rechte nur mit Passwort",
                       "Wer Admin-Befehle ohne Passwort ausführen darf, braucht nach einem Einbruch keine weitere Hürde."),
+    "service_access": ("access", "Dienstzugänge dürfen nur ihren Befehl",
+                       "Wer das Skript ändern kann oder denselben Schlüssel ohne Einschränkung hat, umgeht den Zugang."),
     "win_rdp_nla": ("access", "Remotedesktop nur mit vorheriger Anmeldung (NLA)",
                     "So sieht ein Angreifer nicht einmal den Anmeldebildschirm, ohne gültige Zugangsdaten."),
     "win_guest": ("access", "Gastkonto ausgeschaltet",
@@ -573,7 +586,7 @@ PROBLEM = {
     "ssh_root": "root darf sich per Passwort anmelden", "ssh_password": "Fernanmeldung mit Passwort möglich",
     "ssh_empty": "Fernanmeldung ohne Passwort möglich", "empty_passwords": "Konto ohne Passwort",
     "uid0": "weiteres Administrator-Konto", "sudo_nopasswd": "Admin-Rechte ohne Passwort",
-    "win_rdp_nla": "Remotedesktop ohne NLA", "win_guest": "Gastkonto an", "win_admin": "Administrator-Konto aktiv",
+    "service_access": "Dienstzugang nicht dicht", "win_rdp_nla": "Remotedesktop ohne NLA", "win_guest": "Gastkonto an", "win_admin": "Administrator-Konto aktiv",
     "mac_guest": "Gastzugang an", "mac_autologin": "automatische Anmeldung an",
     "autoupdate": "keine automatischen Updates", "patches": "Sicherheitsupdates offen", "reboot": "Neustart offen",
     "eol": "System ohne Updates (Support-Ende)", "vulns": "bekannte Sicherheitslücken",

@@ -144,6 +144,8 @@ Own area with explanations in plain language. [security.md](security.md)
   CVEs, affected hosts, what helps (update, reboot, remove old kernels) or "watch only".
 - **Logins & events** (security logs of Linux, Windows, macOS): failed logins, lockouts, admin rights, cleared logs,
   malware. [log-weiterleitung.md](../log-weiterleitung.md#sicherheitsprotokolle-der-hosts) *(German)*
+- **Service access:** restricted account that lets another system run exactly one command over SSH, on the host and in
+  profiles and blueprints, with a preview. [service-access.md](service-access.md)
 - **User accounts** and SSH keys, **certificates**, **file changes** (sshd_config, sudoers, passwd, cron, package
   sources … with diff; secrets only as checksum), **minimum versions**.
 - **Outdated programs** on Windows/macOS count as vulnerabilities.

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_access_macros.html" as am with context %}
+{% block title %}Dienstzugang {{ c.spec.name }}{% endblock %}
+{% block content %}
+{% set ttl %}Dienstzugang {{ c.spec.name }}{% endset %}
+{% set r = c.result %}{% set done = c.state == 'applied' and c.apply_status == 'success' %}{% set base = '/hosts/' ~ host.id ~ '/service-access/' ~ c.id %}
+{% set states = {'running': ('warn', 'wird geprüft'), 'failed': ('crit', 'Prüfung fehlgeschlagen'), 'blocked': ('crit', 'so nicht möglich'), 'waiting': ('warn', 'Skript fehlt'), 'ready': ('ok', 'geprüft')} %}
+{% set meta %}{% if c.state == 'applied' %}{{ m.jobstatus(c.apply_status) }}{% else %}<span class="badge {{ states[c.state][0] }}">{{ states[c.state][1] }}</span>{% endif %} {{ m.joblink(c.apply_job_id or c.job_id) }}{% endset %}
+{{ m.page_head(ttl, c.spec.comment|_keep, back=('/hosts/' ~ host.id ~ '?tab=accounts', host.hostname), meta=meta) }}
+
+{% if c.state == 'running' or c.apply_status in ('pending', 'running') %}
+<div class="panel"><p class="m-0">{{ 'Der Agent richtet den Zugang ein …' if c.state == 'applied' else 'Der Agent prüft den Host. Geändert wird dabei nichts.' }}</p>
+  <p class="muted fs-13 mt-8" style="margin-bottom:0">Die Seite aktualisiert sich selbst.</p></div>
+<script>setTimeout(function () { if (!document.querySelector('dialog[open]')) location.reload(); }, 3000);</script>
+{% endif %}
+{% if c.state == 'failed' %}{% call m.hint('', 'warn', 'Die Prüfung ist fehlgeschlagen.') %}Der Host wurde nicht geändert.{% endcall %}
+{% if c.job_output %}<pre class="cmd fs-sm">{{ c.job_output }}</pre>{% endif %}{% endif %}
+{% if done %}{% call m.hint('', 'ok', 'Eingerichtet.') %}{{ c.spec.name }} darf jetzt nur {{ c.spec.path }} ausführen.{% endcall %}{% endif %}
+{% if c.state == 'applied' and c.apply_status == 'failed' %}{% call m.hint('', 'warn', 'Nicht eingerichtet.') %}Der alte Stand gilt weiter.{% endcall %}
+<pre class="cmd fs-sm">{{ c.apply_output }}</pre>{% endif %}
+
+{% if r %}
+{% if c.state == 'blocked' %}<div class="panel"><h2 class="mt-0">So geht es nicht</h2><ul class="m-0">{% for b in r.blockers %}<li>{{ b }}</li>{% endfor %}</ul>
+  {% if c.command %}<p>Als root auf {{ host.hostname }}:</p><pre class="cmd access-cmd">{{ c.command|_keep }}</pre>{% endif %}</div>{% endif %}
+{% if c.state == 'waiting' %}<div class="panel"><h2 class="mt-0">Das Skript fehlt auf dem Host</h2>
+  <p>Diesen Befehl einmal als root auf {{ host.hostname }} ausführen{{ ', im Ordner mit dem Skript' if not c.spec.script }}, danach neu prüfen.</p>
+  <pre class="cmd access-cmd">{{ c.command|_keep }}</pre>
+  {% if c.spec.script %}<details class="fold mt-8"><summary>Inhalt des Skripts</summary><div class="fold-body"><pre class="cmd">{{ c.spec.script|_keep }}</pre></div></details>
+  {% if not r.script.allowed %}<p class="help">syschecker legt Skripte nur selbst ab, wenn auf dem Host <code>allow_service_scripts = true</code> in <code>/etc/syschecker/agent.conf</code> steht.</p>{% endif %}{% endif %}</div>{% endif %}
+{% if c.missing_packages %}{% call m.hint('', 'warn', 'Pakete fehlen:') %}{{ c.missing_packages|join(', ') }}{% endcall %}{% endif %}
+{% if c.state != 'applied' %}
+{% if r.confirm %}<div class="panel"><h2 class="mt-0">Bitte bestätigen</h2><ul class="m-0">{% for b in r.confirm %}<li>{{ b }}</li>{% endfor %}</ul>
+  {% if r.remove_keys %}<table class="mt-8"><tr><th>Wird entfernt</th><th>Kommentar</th><th></th></tr>{% for k in r.remove_keys %}<tr><td class="mono wrap-any">{{ k.type }} {{ k.fingerprint }}</td><td>{{ k.comment|_keep }}</td><td>{% if k.same %}<span class="badge crit">derselbe Schlüssel ohne Einschränkung</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}</div>{% endif %}
+{% for w in r.warnings %}{% call m.hint('', 'warn') %}{{ w }}{% endcall %}{% endfor %}
+{% endif %}
+<div class="panel">
+  <h2 class="mt-0">{{ 'Das gilt jetzt' if done else 'Das wird eingerichtet' }}</h2>
+  <dl class="facts access-facts">
+    <dt>Konto</dt><dd><strong>{{ r.name }}</strong> <span class="muted">{{ 'vorhanden' if r.managed or done else 'neu' }}, {{ r.home }}, ohne Passwort</span></dd>
+    <dt>Schlüsselzeile</dt><dd>{% for l in r.key_lines %}<pre class="cmd" data-nocopy>{{ l|_keep }}</pre>{% endfor %}</dd>
+    <dt>sudo-Regel</dt><dd>{% if r.sudo_rule %}<pre class="cmd" data-nocopy>{{ r.sudo_rule|_keep }}</pre><span class="muted fs-13 mono">{{ r.sudo_file }}</span>{% else %}keine{% endif %}</dd>
+    <dt>Skript</dt><dd><span class="mono wrap-any">{{ c.spec.path|_keep }}</span>
+      {% if done %}<span class="badge ok">vorhanden</span>{% elif r.script.action == 'install' %}<span class="badge">wird angelegt</span>{% elif r.script.action == 'replace' %}<span class="badge warn">wird ersetzt</span>{% elif r.script.exists %}<span class="badge ok">vorhanden</span>{% else %}<span class="badge warn">fehlt</span>{% endif %}
+      {% set sha = c.spec.sha256 if r.script.action else r.script.sha256 or c.spec.sha256 %}{% if sha %}<div class="muted fs-13 mono wrap-any">SHA-256 {{ sha }}</div>{% endif %}
+      {% if r.script.diff %}<details class="fold mt-8" open><summary>{{ 'Änderungen am Skript' if r.script.action == 'replace' else 'Inhalt des Skripts' }}</summary><div class="fold-body"><pre class="cmd">{{ (r.script.diff if r.script.action == 'replace' else c.spec.script)|_keep }}</pre></div></details>{% endif %}</dd>
+    {% if c.packages %}<dt>Pakete</dt><dd>{{ c.packages|join(', ') }}</dd>{% endif %}
+    {% if c.state == 'ready' %}<dt>Änderungen</dt><dd>{{ r.changes|join(', ') if r.changes else 'keine, es ist schon so eingerichtet' }}</dd>{% endif %}
+  </dl>
+</div>
+{% endif %}
+
+{% if c.state != 'running' and c.apply_status not in ('pending', 'running') %}
+<div class="form-actions">
+  <button type="button" class="secondary" data-open="dlg-access">Angaben ändern</button>
+  {% if c.missing_packages %}<form class="inline" method="post" action="{{ base }}/recheck" data-confirm="{{ c.missing_packages|join(', ') }} auf {{ host.hostname }} installieren?"><input type="hidden" name="install" value="1"><button type="submit" class="secondary">Pakete installieren und neu prüfen</button></form>{% endif %}
+  {% if not (c.state == 'applied' and c.apply_status == 'success') %}<form class="inline" method="post" action="{{ base }}/recheck"><button type="submit"{{ ' class="secondary"'|safe if c.state == 'ready' }}>Neu prüfen</button></form>{% endif %}
+  {% if c.state == 'ready' %}<form class="inline" method="post" action="{{ base }}/apply"><button type="submit">{{ 'Bestätigen und anwenden' if r.confirm else 'Anwenden' }}</button></form>{% endif %}
+</div>
+{{ am.access_dialog('dlg-access', 'Dienstzugang ändern', host, dict(c.spec, packages=c.packages), c.id) }}
+{% endif %}
+{% endblock %}

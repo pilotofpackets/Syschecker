@@ -84,6 +84,7 @@ In English:
 | [ipam.md](ipam.md) | connecting NetBox or your own API: networks in blueprints, next free IP, registering, reverse lookup |
 | [api.md](api.md) | all REST endpoints with role and purpose (generated) |
 | [cis.md](cis.md) | CIS check for Linux with OpenSCAP and the ComplianceAsCode CIS profiles |
+| [service-access.md](service-access.md) | service access: an account for exactly one command over SSH, template format |
 | [../../SECURITY.md](../../SECURITY.md) | reporting a vulnerability (German/English) |
 
 In German (the interface itself is fully available in English):

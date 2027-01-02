@@ -98,6 +98,13 @@ def host_inventory_context(db: Database, host: dict, tab: str) -> dict:
             last["params"] = json.loads(last.get("params_json") or "{}")
         ctx["ssh_pw_job"] = last
         ctx["ssh_lost"] = accountops.lost_ssh(db, hid)
+        from . import serviceaccess
+        reason = serviceaccess.supported(host)
+        ctx.update(access_items=serviceaccess.reported(host), access_reason=reason,
+                   access_outdated=serviceaccess.MIN_AGENT in reason, access_open_codes=serviceaccess.OPEN_CODES)
+        by_name = {e["name"]: e for e in ctx["access_items"]}
+        for r in ctx["accounts"]:
+            r["access"] = by_name.get(r["name"])
     elif tab == "network":
         ctx["ports"] = db.query("SELECT * FROM listening_ports WHERE host_id = ? ORDER BY loopback, port", (hid,))
     return ctx
@@ -179,6 +186,12 @@ def accounts_data(db: Database, filter: str = "login", q: str = "") -> dict:
     elif filter == "risky":
         sql += "AND ((u.password = 'empty' AND u.login = 1) OR (u.system = 1 AND u.key_count > 0 AND u.name != 'root')) "
     rows = db.query(sql + "ORDER BY u.name, h.hostname", (f"%{q}%",))
+    from . import serviceaccess
+    access = serviceaccess.everywhere(db)
+    for r in rows:
+        r["service_access"] = access.get((r["host_id"], r["name"]), "")     # darf nur diesen Befehl
+    if filter == "risky":                     # Schlüssel an einem Systemkonto: beim Dienstzugang gewollt
+        rows = [r for r in rows if not r["service_access"] or (r["password"] == "empty" and r["login"])]
     by_name: dict[str, list] = defaultdict(list)
     for r in rows:
         r["keys"] = json.loads(r.pop("ssh_keys") or "[]")
@@ -201,6 +214,11 @@ def accounts_data(db: Database, filter: str = "login", q: str = "") -> dict:
                     "COUNT(DISTINCT CASE WHEN key_count > 0 THEN name END) AS keys, "
                     "COUNT(DISTINCT CASE WHEN (password = 'empty' AND login = 1) OR (system = 1 AND key_count > 0 "
                     "AND name != 'root') THEN name END) AS risky, COUNT(DISTINCT name) AS \"all\" FROM host_users")
+    if access:
+        counts["risky"] = len({r["name"] for r in db.query(
+            "SELECT host_id, name, password, login FROM host_users WHERE (password = 'empty' AND login = 1) OR "
+            "(system = 1 AND key_count > 0 AND name != 'root')")
+            if (r["host_id"], r["name"]) not in access or (r["password"] == "empty" and r["login"])})
     return {"by_name": sorted(by_name.items()), "host_total": host_total, "counts": counts,
             "keys": sorted(keys.values(), key=lambda k: -len(k["where"]))}
 

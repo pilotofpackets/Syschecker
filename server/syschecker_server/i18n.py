@@ -45,6 +45,7 @@ IDENT_KEYS = frozenset({
     "raw", "csv", "repo", "clone_url", "remote", "version", "versions", "serial", "model", "vendor", "supplier", "location",
     "contact", "kernel", "arch", "pkg_manager", "theme", "platform", "device_name", "apns_token", "events_enabled",
     "route_mode", "default_route", "upid", "snapname", "snapshot", "template", "target", "dest", "filename",
+    "comment", "diff", "key_lines", "sudo_rule",          # fremder Text, Dateiinhalte
 })
 
 _WORD = re.compile(r"[A-Za-zÄÖÜäöüß][\wÄÖÜäöüß-]{3,}")
@@ -423,7 +424,7 @@ def _walk(obj, cat: Catalog):
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
-            if isinstance(k, str) and (k in IDENT_KEYS or k.endswith("_id")):
+            if isinstance(k, str) and (k in IDENT_KEYS or k.endswith("_id") or (k == "content" and isinstance(v, str))):
                 out[k] = v
                 if k in LABEL_KEYS and isinstance(v, str) and f"{k}_label" not in obj:
                     label = cat.exact(v)

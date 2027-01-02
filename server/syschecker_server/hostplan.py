@@ -1042,6 +1042,7 @@ def profile_summary(profile: dict | None) -> dict:
     return {
         "users": [{"name": u["name"], "sudo": bool(u.get("sudo")), "password": bool(u.get("password_hash")),
                    "keys": len(u.get("ssh_keys") or [])} for u in profile_users(profile)],
+        "service_access": [{"name": e.get("name", ""), "path": e.get("path", "")} for e in inst.get("service_access") or []],
         "packages": desired_packages(profile, None),
         "vm_packages": [p for p in inst.get("vm_packages") or [] if p],
         "templates": {str(k): int(v) for k, v in (inst.get("pve_templates") or {}).items() if v},

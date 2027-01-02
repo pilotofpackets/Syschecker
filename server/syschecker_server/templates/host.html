@@ -531,6 +531,21 @@
     </table>
   </div>
 
+  {% if c.service_access %}
+  <div class="panel">
+    <div class="toolbar m-0"><h2 class="m-0">Dienstzugänge</h2>
+      {% if can('admin') and c.service_access|rejectattr('ok')|list %}
+      <form class="inline" method="post" action="/hosts/{{ host.id }}/apply/service_access" data-confirm="Fehlende und abweichende Dienstzugänge einrichten?"><button type="submit">Dienstzugänge anwenden</button></form>{% endif %}
+    </div>
+    <table>
+      <tr><th></th><th>Zugang</th><th>Darf nur</th><th>Quelle</th><th>Abweichung</th></tr>
+      {% for a in c.service_access %}<tr><td style="width:110px">{% if a.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge warn">{{ 'wartet' if a.waiting else 'abweichend' }}</span>{% endif %}</td>
+        <td>{{ a.name }}</td><td class="mono wrap-any">{{ a.path }}</td><td class="muted">{{ a.source }}</td><td>{{ a.problems|join(', ') }}</td></tr>
+      {% if a.command and can('admin') %}<tr><td></td><td colspan="4">Einmal als root auf {{ host.hostname }} ausführen, danach hier anwenden:<pre class="cmd access-cmd">{{ a.command|_keep }}</pre></td></tr>{% endif %}{% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
   <div class="panel">
     <div class="toolbar m-0"><h2 class="m-0">Pakete</h2>
       {% if can('operator') and c.packages|rejectattr('ok')|list %}

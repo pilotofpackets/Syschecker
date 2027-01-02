@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_plan_macros.html" as pm %}
+{% import "_access_macros.html" as am with context %}
 {% import "_macros.html" as m with context %}
 {% block title %}Profil {{ profile.name or 'neu' }}{% endblock %}
 {% block content %}
@@ -8,7 +9,7 @@
   {% if not is_new %}<a class="btn secondary" href="/profiles">Alle Profile</a>{% endif %}
 {% endcall %}
 <div class="settings-layout">
-  {{ m.settings_nav([('allgemein', 'Allgemein'), ('pakete', 'Pakete'), ('konten', 'Konten & Dienste'), ('netz', 'Netzwerk & Firewall'), ('installation', 'Installation'), ('template', 'Proxmox-Template'), ('zugang', 'Benutzer & Zugang'), ('erweitert', 'PXE / ISO / VM')] + ([('bereitstellen', 'Bereitstellen')] if not is_new else [])) }}
+  {{ m.settings_nav([('allgemein', 'Allgemein'), ('pakete', 'Pakete'), ('konten', 'Konten & Dienste'), ('netz', 'Netzwerk & Firewall'), ('installation', 'Installation'), ('template', 'Proxmox-Template'), ('zugang', 'Benutzer & Zugang'), ('dienstzugang', 'Dienstzugänge'), ('erweitert', 'PXE / ISO / VM')] + ([('bereitstellen', 'Bereitstellen')] if not is_new else [])) }}
   <div class="settings-main">
   <form method="post" action="/profiles/{{ '_new' if is_new else profile.name }}">
   <section class="panel" id="allgemein">
@@ -104,6 +105,11 @@
     <h3 style="font-size:14px;margin:18px 0 6px">Weitere Benutzer</h3>
     <p class="help" style="margin:0 0 8px">Werden nach der Installation bzw. auf Knopfdruck (Host → Soll-Zustand) vom Agent angelegt. Ohne Passwort = nur SSH-Key-Login.</p>
     {{ pm.users_editor(inst.users or []) }}
+  </section>
+
+  <section class="panel" id="dienstzugang">
+    {{ m.sec_head('Dienstzugänge', 'Konten, mit denen ein anderes System per SSH genau einen Befehl ausführen darf. Neue Maschinen bekommen sie automatisch, vorhandene auf Knopfdruck (Host → Soll-Zustand).') }}
+    {{ am.access_editor(inst.service_access or [], can('admin')) }}
   </section>
 
   <section class="panel" id="erweitert">

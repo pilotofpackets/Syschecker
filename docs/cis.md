@@ -106,6 +106,9 @@ Prüfzeitpunkt, CIS-Nummer, Regel, Kennung, Schwere, Ergebnis und Begründung ei
 
 - **Wird etwas am System verändert?** Nein – außer der Installation von `openscap-scanner`, falls er fehlt. Wer auch
   das nicht möchte, installiert ihn vorher selbst oder lässt `cis_scan` in `allowed_jobs` der `agent.conf` weg.
+- **`NOPASSWD` bei einem [Dienstzugang](dienstzugang.md)?** CIS verlangt für sudo immer ein Passwort. Die Regel eines
+  Dienstzugangs erlaubt nur einen Befehl, zählt hier aber trotzdem als Abweichung. Bei Bedarf eine Ausnahme mit
+  Begründung eintragen.
 - **Last?** Ein Abgleich läuft einige Minuten mit niedrigster CPU- und I/O-Priorität. Regeln, die das ganze
   Dateisystem durchsuchen (z. B. Dateien ohne Besitzer), dauern auf großen Datenträgern länger; nach 90 Minuten bricht
   der Agent ab.

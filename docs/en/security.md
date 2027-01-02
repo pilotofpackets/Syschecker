@@ -121,7 +121,7 @@ Only these fixed programs, always without a shell (no `shell=True`, no string co
 `loginctl`, `journalctl` (read-only), `ufw` (only `status`), `firewall-cmd` (read-only), `shutdown`,
 `docker compose` / `docker-compose` / `podman-compose`
 
-Only for the jobs `user_ensure`, `user_remove`, `linux_harden` and `network_apply`: `useradd`, `usermod`, `userdel`,
+Only for the jobs `user_ensure`, `user_remove`, `service_access`, `linux_harden` and `network_apply`: `useradd`, `usermod`, `userdel`,
 `visudo` (checks the sudoers file before activating it), `restorecon` (SELinux), `netplan`, `nmcli`,
 `systemctl restart networking`, `systemctl restart systemd-networkd`. For `cron_set`: `crontab -u <user>`,
 `systemctl enable/disable --now <timer>`.
@@ -139,6 +139,7 @@ Only for the jobs `user_ensure`, `user_remove`, `linux_harden` and `network_appl
 | `compose_update` | `docker compose pull && up -d` in the project directory | directory from the container labels; only someone with Docker rights can set those |
 | `user_ensure` | create/adjust a user: groups, shell, sudo (`/etc/sudoers.d/90-syschecker-<name>`), password hash, SSH keys | only on request (host → desired state) or once after a blueprint installation. Name, groups and shell checked against fixed patterns/lists; only SHA-512/yescrypt hashes, never plain text; SSH keys are managed in a marked block in `authorized_keys`, own keys are kept – written **with the user's rights** (child process with their uid/gid), so symlinks in the home cannot reach anything outside; the shell must be in `/etc/shells`; `root` and system accounts (UID < 1000) are off limits |
 | `linux_harden` | delete the cloud image's default account (`userdel -r`), remove the NOPASSWD rule `/etc/sudoers.d/90-cloud-init-users`, `X11Forwarding no` | only once after a blueprint installation or as a fix draft. Never users from profile/blueprint, never root/system accounts, never the last admin; a sudo rule is only removed if the user stays admin afterwards (otherwise it stays with a note); changed SSH configuration is checked with `sshd -t` and reset otherwise |
+| `service_access` | service access: system account for exactly **one** command under `/usr/local/sbin` or `/usr/local/bin`, plus the key line (`restrict,command=…`) and optionally `/etc/sudoers.d/95-syschecker-dienst-<name>` for this path only ([service-access.md](service-access.md)) | admins only, with an audit log entry (SHA-256, never the script contents). The agent builds the key line and the sudo rule itself from validated fields. It does not take over existing accounts and only replaces foreign files after confirmation in the preview. The script and the folders above it must belong to root and must not be writable for others. **Installing scripts** amounts to arbitrary code as root and is only possible with `allow_service_scripts = true` in agent.conf (default: off, the server cannot set it). Never on Proxmox nodes. Linux agent 0.11.39 or later |
 | `service_set` | `systemctl enable --now` / `disable --now` for single services | only once after a blueprint installation (required/forbidden services of the profile) or as a fix draft. Unit names checked against a fixed pattern; the syschecker agent is never switched off |
 | `locale_set` | `locale-gen`, `localectl set-locale` / `set-x11-keymap` / `set-keymap`, `/etc/default/keyboard`, if needed `apt-get install console-setup`, `setupcon` | only language and keyboard from the profile, values checked against fixed patterns |
 | `network_apply` | network according to the blueprint (IP, mask, gateway, VLAN, IPv6 on/off, DNS, MTU) via netplan, NetworkManager, ifupdown or systemd-networkd | the agent checks all values too (IP addresses, domains, numbers) before touching a file. The old configuration is backed up; exactly what this change altered is reverted. If the agent cannot reach the server within **90 s** afterwards, it restores the old configuration automatically (also after a crash/restart of the agent) |
@@ -156,7 +157,15 @@ them for exactly this node. Schedules, rollouts and bulk actions skip Proxmox no
 [../proxmox.md](../proxmox.md#geschützte-proxmox-nodes), German).
 
 **Not possible:** arbitrary commands, reading or writing arbitrary files, packages from foreign sources, changing other
-configuration.
+configuration. The only exceptions are those you allow on the host itself in agent.conf: `allow_cron_command_edit` and
+`allow_service_scripts` both permit custom code as root.
+
+**Service access – what is newly possible and what is not:** an admin can allow a foreign SSH key to call **one** program
+that already exists under `/usr/local/sbin` or `/usr/local/bin`, as root if wanted. Whoever takes over the server can do
+that too, for example start an existing script of yours with an argument of their choice. Not possible: other programs,
+fixed arguments, a shell through this access, or a script of their own (without `allow_service_scripts`). A script with
+sudo may do everything it permits itself: if it does not check the request, the restriction does not help either. To
+rule this out entirely, leave `service_access` out of `allowed_jobs`.
 
 If you don't want `user_ensure`/`network_apply` on a host, exclude them via `allowed_jobs` (e.g.
 `allowed_jobs = refresh,update_cache,upgrade,install`). The same applies to `git_roots_set` (admins release directories

@@ -75,11 +75,23 @@ def check_access_rights(admin: bool, new: dict, old: dict | None) -> None:
 
 
 def access_from_form(form) -> list:
-    """Dienstzugänge aus Profil- und Bauplan-Formular (eine JSON-Liste, geprüft in serviceaccess.normalize_entries)."""
-    try:
-        return json.loads(form.get("service_access") or "[]")
-    except ValueError:
-        raise hostplan.PlanError("Dienstzugänge: Angaben nicht lesbar")
+    """Dienstzugänge aus den Formularen (Felder a0_name, a0_keys …); geprüft werden sie in serviceaccess."""
+    import hashlib
+
+    def lines(key):
+        return [v.strip() for v in str(form.get(key) or "").splitlines() if v.strip()]
+    out = []
+    for i in sorted({int(m.group(1)) for k in form.keys() if (m := re.match(r"^a(\d+)_name$", k))}):
+        script = str(form.get(f"a{i}_script") or "").replace("\r\n", "\n")          # so schicken Browser Textfelder
+        entry = {"name": str(form.get(f"a{i}_name") or "").strip(), "comment": str(form.get(f"a{i}_comment") or "").strip(),
+                 "ssh_keys": lines(f"a{i}_keys"), "from": lines(f"a{i}_from"), "path": str(form.get(f"a{i}_path") or "").strip(),
+                 "sudo": form.get(f"a{i}_sudo") == "1", "pass_original_command": form.get(f"a{i}_pass") == "1",
+                 "sha256": hashlib.sha256(script.encode("utf-8", "replace")).hexdigest() if script
+                 else str(form.get(f"a{i}_sha256") or "").strip().lower(),
+                 "script": script, "packages": lines(f"a{i}_packages")}
+        if any(v for k, v in entry.items()):                # leer hinzugefügt und nichts eingetragen
+            out.append(entry)
+    return out
 
 
 def plan_from_form(form) -> dict:

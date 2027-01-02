@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**850 Routen**, davon 505 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 443 API · 350 Weboberfläche.
+**855 Routen**, davon 509 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 443 API · 355 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -638,6 +638,10 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/hosts/{host_id}/remind` | web | operator |
 | POST | `/hosts/{host_id}/role` | web | operator |
 | POST | `/hosts/{host_id}/root` | web | operator |
+| POST | `/hosts/{host_id}/service-access` | web | admin |
+| POST | `/hosts/{host_id}/service-access/remove` | web | admin |
+| GET | `/hosts/{host_id}/service-access/{check_id}` | web | admin |
+| POST | `/hosts/{host_id}/service-access/{check_id}/{what}` | web | admin |
 | POST | `/hosts/{host_id}/ssh-password` | web | operator |
 | POST | `/hosts/{host_id}/time` | web | operator |
 | GET | `/hosts/{host_id}/trends.json` | web | viewer |
@@ -740,6 +744,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | GET | `/seclog` | web | viewer |
 | GET | `/servers` | web | viewer |
 | POST | `/servers/agentless` | web | operator |
+| POST | `/service-access/template` | web | admin |
 | GET | `/services/{name}` | web | viewer |
 | POST | `/settings/appupdates` | web | admin |
 | GET | `/settings/auth` | web | admin |

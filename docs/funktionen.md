@@ -145,6 +145,8 @@ Eigener Bereich mit Erklärungen in Alltagssprache. [sicherheit.md](sicherheit.m
   CVEs, betroffene Hosts, was hilft (Update, Neustart, alte Kernel weg) oder „nur beobachten“.
 - **Anmeldungen & Ereignisse** (Sicherheitsprotokolle von Linux, Windows, macOS): Fehlanmeldungen, Sperren,
   Admin-Rechte, gelöschte Protokolle, Schadsoftware. [log-weiterleitung.md](log-weiterleitung.md#sicherheitsprotokolle-der-hosts)
+- **Dienstzugang:** eingeschränktes Konto, mit dem ein anderes System per SSH genau einen Befehl ausführen darf, am Host
+  und in Profil und Bauplan, mit Vorschau. [dienstzugang.md](dienstzugang.md)
 - **Benutzerkonten** und SSH-Keys, **Zertifikate**, **Dateiänderungen** (sshd_config, sudoers, passwd, Cron,
   Paketquellen … mit Diff; Geheimnisse nur per Prüfsumme), **Mindestversionen**.
 - **Veraltete Programme** auf Windows/macOS zählen als Lücke.

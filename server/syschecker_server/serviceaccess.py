@@ -336,6 +336,15 @@ def reported(host: dict) -> list[dict]:
     return facts.get("service_access") or []
 
 
+def everywhere(db: Database) -> dict[tuple, str]:
+    """(Host, Konto) -> Befehl, für alle gemeldeten Dienstzugänge (Kontenübersicht)."""
+    out = {}
+    for r in db.query("SELECT id, facts_json FROM hosts WHERE facts_json LIKE ?", ('%"service_access": [{%',)):
+        for e in reported({"facts": json.loads(r["facts_json"])}):
+            out[(r["id"], e["name"])] = e["path"]
+    return out
+
+
 def names(host: dict) -> set[str]:
     return {e["name"] for e in reported(host)}
 
@@ -408,7 +417,8 @@ def get_check(db: Database, host: dict, cid: int) -> dict:
     return {"id": cid, "state": state, "spec": spec, "packages": pkgs, "missing_packages": _missing(db, host, pkgs),
             "result": result, "job_id": row["job_id"], "job_status": job["status"] if job else "",
             "job_output": (job.get("output") or "")[-2000:] if job and state == "failed" else "",
-            "apply_job_id": row["apply_job_id"],
+            "apply_job_id": row["apply_job_id"], "apply_status": applied["status"] if applied else "",
+            "apply_output": (applied.get("output") or "")[-2000:] if applied and applied["status"] == "failed" else "",
             "command": install_command(spec) if state == "waiting" else fix, "created_at": row["created_at"]}
 
 

@@ -1,0 +1,78 @@
+{# Dienstzugang: Formularfelder (Host, Profil, Bauplan) und die Liste für Profil und Bauplan. #}
+{% macro access_fields(i, e, profile=false) -%}
+<div class="access-box">
+  <details class="fold access-tpl">
+    <summary>Vorlage einfügen <span class="muted">füllt das Formular aus</span></summary>
+    <div class="fold-body">
+      <div class="field">Vorlage (JSON)<textarea class="mono" rows="5" data-access-json data-nodraft autocomplete="off" spellcheck="false" aria-label="Vorlage (JSON)" placeholder='{"format": "syschecker-service-access", "version": 1, …}'></textarea></div>
+      <div class="btn-row mt-8"><button type="button" class="small secondary" data-access-fill>Formular ausfüllen</button><a class="btn small secondary" href="/help/handbuch/dienstzugang" target="_blank" rel="noopener">Aufbau der Vorlage</a></div>
+      <p class="help" data-access-msg role="status"></p>
+    </div>
+  </details>
+  <div class="fields">
+    <label class="field">Kontoname<input name="a{{ i }}_name" data-f="name" value="{{ e.name or '' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" maxlength="32" placeholder="intranet" autocomplete="off" spellcheck="false"{{ ' required' if not profile }}></label>
+    <label class="field">Kommentar<input name="a{{ i }}_comment" data-f="comment" value="{{ (e.comment or '')|_keep }}" maxlength="100" placeholder="Wofür ist der Zugang?"></label>
+  </div>
+  <div class="field mt-8">SSH-Schlüssel des anderen Systems<textarea data-list data-label="+ Schlüssel hinzufügen" class="mono" name="a{{ i }}_keys" data-f="ssh_keys" placeholder="ssh-ed25519 AAAA… name@rechner"{{ ' required' if not profile }}>{{ (e.ssh_keys or [])|join('\n')|_keep }}</textarea></div>
+  <label class="field mt-8">Befehl<input class="mono" name="a{{ i }}_path" data-f="path" value="{{ e.path or '' }}" pattern="/usr/local/s?bin/[A-Za-z0-9][A-Za-z0-9._\-]*" maxlength="90" placeholder="/usr/local/sbin/intranet-certs" autocomplete="off" spellcheck="false"{{ ' required' if not profile }}>
+    <span class="fhint">Nur dieser eine Befehl, direkt unter /usr/local/sbin oder /usr/local/bin.</span></label>
+  <label class="toggle-row access-sw"><input type="checkbox" class="switch" name="a{{ i }}_sudo" data-f="sudo" value="1" {{ 'checked' if e.sudo }}> <span><strong>Als root ausführen</strong><small>sudo ohne Passwort, nur für diesen Befehl. Das Skript darf dann alles, was es selbst zulässt.</small></span></label>
+  <label class="toggle-row access-sw"><input type="checkbox" class="switch" name="a{{ i }}_pass" data-f="pass_original_command" value="1" {{ 'checked' if e.pass_original_command }}> <span><strong>Anfrage an das Skript weitergeben</strong><small>Das Skript bekommt als ein Argument, was das andere System anfragt, und muss es selbst prüfen.</small></span></label>
+  <div class="field mt-8">Erlaubte Absender<textarea data-list data-none data-label="+ Absender hinzufügen" class="mono" name="a{{ i }}_from" data-f="from" placeholder="192.0.2.10&#10;192.0.2.0/24">{{ (e['from'] or [])|join('\n') }}</textarea>
+    <span class="fhint">Leer = von überall.</span></div>
+  <details class="fold mt-8"{{ ' open' if e.script or e.sha256 or e.packages }}>
+    <summary>Skript und Pakete <span class="muted">optional</span></summary>
+    <div class="fold-body">
+      <label class="field">Inhalt des Skripts<textarea class="mono" rows="8" name="a{{ i }}_script" data-f="script" autocomplete="off" spellcheck="false" wrap="off" placeholder="#!/bin/bash">{{ '\n' if e.script }}{{ (e.script or '')|_keep }}</textarea>
+        <span class="fhint">Der Host legt es nur selbst ab, wenn seine agent.conf das erlaubt. Sonst zeigt syschecker dir den Befehl dafür.</span></label>
+      <label class="field mt-8">SHA-256 des Skripts<input class="mono" name="a{{ i }}_sha256" data-f="sha256" value="{{ e.sha256 or '' }}" pattern="[0-9a-f]{64}" maxlength="64" autocomplete="off" spellcheck="false">
+        <span class="fhint">Ohne Inhalt: Der Zugang gilt nur für genau dieses Skript. Leer = das Skript, das schon auf dem Host liegt.</span></label>
+      <div class="field mt-8">Pakete, die das Skript braucht<textarea data-list data-none data-label="+ Paket hinzufügen" name="a{{ i }}_packages" data-f="packages" placeholder="sudo">{{ (e.packages or [])|join('\n') }}</textarea></div>
+    </div>
+  </details>
+  <div data-access-files></div>
+</div>
+{%- endmacro %}
+
+{% macro access_entry(i, e) -%}
+<fieldset class="userbox subcard">
+  {{ access_fields(i, e, true) }}
+  <div class="btn-row mt-8 right"><button type="button" class="small secondary" onclick="this.closest('fieldset').remove()">Dienstzugang entfernen</button></div>
+</fieldset>
+{%- endmacro %}
+
+{% macro access_summary(e) -%}
+<strong>{{ e.name|_keep }}</strong> <span class="muted">{{ e.comment|_keep }}</span><div class="mono wrap-any">{{ 'sudo ' if e.sudo }}{{ e.path }}</div>
+{%- endmacro %}
+
+{# Liste in Profil und Bauplan; ohne Admin-Rolle nur lesen #}
+{% macro access_editor(entries, editable) -%}
+{% if editable %}
+<div id="accesses">{% for e in entries %}{{ access_entry(loop.index0, e) }}{% endfor %}</div>
+<template id="access-template" data-into="accesses" data-counter="nextAccess">{{ access_entry('__I__', {}) }}</template>
+<button type="button" class="secondary small" onclick="addAccess()">+ Dienstzugang hinzufügen</button>
+<script>
+var nextAccess = {{ entries|length }};
+function addAccess() {
+  var html = document.getElementById('access-template').innerHTML.replace(/__I__/g, String(nextAccess++));
+  document.getElementById('accesses').insertAdjacentHTML('beforeend', html);
+  SC.lists();
+}
+</script>
+{% else %}
+{% for e in entries %}<div class="subcard">{{ access_summary(e) }}</div>{% else %}<p class="muted m-0">Keine Dienstzugänge.</p>{% endfor %}
+<p class="help">Dienstzugänge ändern nur Admins.</p>
+{% endif %}
+{%- endmacro %}
+
+{# Formular in einem Seitenpanel: prüft zuerst, geändert wird nichts #}
+{% macro access_dialog(id, title, host, e, back) -%}
+<dialog class="drawer wide" id="{{ id }}" aria-labelledby="{{ id }}-t">
+  <form method="post" action="/hosts/{{ host.id }}/service-access">
+    <div class="drawer-head"><div><h2 id="{{ id }}-t">{{ title }}</h2><div class="sub">{{ host.hostname }}</div></div>
+      <button type="button" class="drawer-close" data-close aria-label="schließen">✕</button></div>
+    <div class="drawer-body"><input type="hidden" name="back" value="{{ back }}">{{ access_fields('0', e) }}</div>
+    <div class="drawer-foot"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Prüfen und Vorschau</button></div>
+  </form>
+</dialog>
+{%- endmacro %}

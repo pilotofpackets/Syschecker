@@ -402,3 +402,182 @@ def test_script_hash_is_checked():
     assert hashlib.sha256(SCRIPT.encode()).hexdigest() == SHA
     with pytest.raises(PlanError):
         sa.normalize(dict(FULL, script=SCRIPT + " "))
+
+
+# -- Oberfläche --------------------------------------------------------------------------------------------------
+
+def _form(i=0, **over):
+    f = {"name": "zertdienst", "comment": "Zertifikate", "keys": key(), "from": "", "path": PATH, "sudo": "1", "pass": "1",
+         "script": "", "sha256": "", "packages": ""}
+    f.update(over)
+    return {f"a{i}_{k}": v for k, v in f.items()}
+
+
+def test_web_check_apply_remove(app, web, host):
+    page = web.get(f"/hosts/{host.id}?tab=accounts").text
+    assert "Dienstzugang anlegen" in page and "Vorlage einfügen" in page and "Noch keine Dienstzugänge" in page
+    r = web.post(f"/hosts/{host.id}/service-access", data=_form(script=SCRIPT.replace("\n", "\r\n")), follow_redirects=False)
+    url = r.headers["location"]
+    assert "wird geprüft" in web.get(url).text
+    host.work()
+    page = web.get(url).text                            # Skript fehlt: Befehl für root, kein „Anwenden“
+    assert "base64 -d" in page and SHA in page and url + "/apply" not in page and "allow_service_scripts" in page
+    host.box.script()
+    url = web.post(url + "/recheck", follow_redirects=False).headers["location"]
+    host.work()
+    page = web.get(url).text
+    assert "restrict" in page and "NOPASSWD" in page and url + "/apply" in page
+    assert web.post(url + "/apply").status_code == 200
+    host.work()
+    assert host.box.keys.exists() and "Eingerichtet." in web.get(url).text
+    page = web.get(f"/hosts/{host.id}?tab=accounts").text
+    assert f"/hosts/{host.id}/service-access/remove" in page and "sudo " + PATH in page
+    r = web.post(f"/hosts/{host.id}/service-access/remove", data={"name": "zertdienst"}, follow_redirects=False)
+    assert "/jobs/" in r.headers["location"]
+    host.work()
+    assert not host.box.keys.exists()
+    r = web.post(f"/hosts/{host.id}/service-access", data=_form(path="/bin/sh"), follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    assert web.get(f"/hosts/{host.id}/service-access/99999", follow_redirects=False).status_code == 303
+
+
+def test_web_admin_only(app, web, host):
+    from test_users import login, make_user
+    host.config = ALLOW
+    url = web.post(f"/hosts/{host.id}/service-access", data=_form(script=SCRIPT), follow_redirects=False).headers["location"]
+    host.work()
+    web.post(url + "/apply")
+    host.work()
+    for name, role in (("vera", "viewer"), ("otto", "operator")):
+        make_user(web, name, role)
+        c = login(app, name, "langes-passwort-1")
+        page = c.get(f"/hosts/{host.id}?tab=accounts").text
+        assert PATH in page and "Dienstzugang anlegen" not in page and "service-access/remove" not in page
+        assert c.get(url).status_code == 403
+        for path in ("", "/remove", "/1/apply", "/1/recheck"):
+            assert c.post(f"/hosts/{host.id}/service-access{path}", data=_form()).status_code == 403
+        assert c.post("/service-access/template", data={"template": "{}"}).status_code == 403
+
+
+def test_web_template(web):
+    r = web.post("/service-access/template", data={"template": json.dumps(TEMPLATE)})
+    assert r.status_code == 200 and r.json()["spec"]["path"] == PATH and r.json()["packages"] == ["sudo"]
+    r = web.post("/service-access/template", data={"template": json.dumps(dict(TEMPLATE, version=2))})
+    assert r.status_code == 400 and r.json()["detail"]
+
+
+def test_web_old_agent_is_explained(app, web, tmp_path):
+    old = Host(app, tmp_path / "alt", "alt01", "0.11.38")
+    page = web.get(f"/hosts/{old.id}?tab=accounts").text
+    assert sa.MIN_AGENT in page and "Dienstzugang anlegen" not in page
+
+
+def test_web_profile_and_plan(api, app, web, host):
+    from test_users import login, make_user
+    _profile(api)
+    page = web.get("/profiles/p1").text
+    assert 'name="a0_path"' in page and "a__I___name" in page
+    api.patch(f"/api/v1/hosts/{host.id}", json={"profile": "p1"})
+    page = web.get(f"/hosts/{host.id}?tab=desired").text
+    assert "/apply/service_access" in page and PATH in page
+    pid = api.post("/api/v1/plans", json=dict(PLAN, service_access=[FULL])).json()["plan_id"]
+    assert "a0_script" in web.get(f"/plans/{pid}/edit").text
+    make_user(web, "otto", "operator")
+    otto = login(app, "otto", "langes-passwort-1")
+    page = otto.get(f"/plans/{pid}/edit").text
+    assert PATH in page and "a0_script" not in page and SCRIPT.splitlines()[1] not in page
+    assert "/apply/service_access" not in otto.get(f"/hosts/{host.id}?tab=desired").text
+    page = otto.get("/profiles/p1").text
+    assert SCRIPT.splitlines()[1] not in page
+    for p in ("/plans/%d" % pid, "/plans", "/jobs", "/schedules"):
+        assert web.get(p).status_code == 200
+
+
+def test_form_fields_become_entries():
+    from syschecker_server.web_plans import access_from_form
+    got = access_from_form({**_form(3, script="#!/bin/sh\r\nid\r\n", packages="sudo\ncurl"), **_form(1, name="b", sudo=None),
+                            **{f"a7_{k}": "" for k in ("name", "path", "keys")}})
+    assert [e["name"] for e in got] == ["b", "zertdienst"] and not got[0]["sudo"]
+    assert got[1]["sha256"] == hashlib.sha256(b"#!/bin/sh\nid\n").hexdigest() and got[1]["packages"] == ["sudo", "curl"]
+
+
+# -- Anzeige und Grundschutz -------------------------------------------------------------------------------------
+
+def _accounts(host):
+    """Der Host meldet auch seine Konten, wie es der echte Agent tut."""
+    host.extra["users"] = agent.get_users(str(host.box.root))
+    host.report()
+
+
+def test_accounts_show_the_command_and_no_admin(api, app, web, host):
+    from syschecker_server import baseline
+    host.box.script()
+    api.post(host.url, json=SPEC)
+    host.work()
+    _accounts(host)
+    row = app.state.db.one("SELECT * FROM host_users WHERE host_id = ? AND name = 'zertdienst'", (host.id,))
+    assert row and not row["admin"] and row["key_count"] == 1
+    for page in (f"/hosts/{host.id}?tab=accounts", "/accounts?filter=all"):
+        assert f"Dienstzugang, nur {PATH}" in web.get(page).text
+    from syschecker_server.web_inventory import accounts_data
+    risky = accounts_data(app.state.db, "risky")
+    assert not [n for n, _ in risky["by_name"] if n == "zertdienst"] and risky["counts"]["risky"] == len(risky["by_name"])
+    data = api.get("/api/v1/accounts?filter=all").json()
+    assert PATH in json.dumps(data)
+
+    def check(cid):
+        h = app.state.db.get_host(host.id)
+        return {c["id"]: c for c in baseline.evaluate(app.state.db, h)["checks"]}[cid]
+    assert check("service_access")["status"] == "pass"
+    # Skript für andere beschreibbar: Zugang ist nicht mehr dicht
+    (host.box.root / PATH.lstrip("/")).chmod(0o777)
+    host.report()
+    c = check("service_access")
+    assert c["status"] == "fail" and "zertdienst" in c["detail"]
+
+
+def test_narrow_sudo_rule_is_not_nopasswd_all(api, app, host):
+    from syschecker_server import baseline
+    host.box.script()
+    api.post(host.url, json=SPEC)
+    host.work()
+    host.extra["files"] = [{"path": "/etc/sudoers.d/" + host.box.sudo.name, "sha256": "a" * 64, "size": 1, "mode": "0440",
+                            "owner": "root:root", "content": host.box.sudo.read_text()}]
+    host.report()
+    checks = {c["id"]: c for c in baseline.evaluate(app.state.db, app.state.db.get_host(host.id))["checks"]}
+    assert "NOPASSWD" in host.box.sudo.read_text() and checks["sudo_nopasswd"]["status"] == "pass"
+
+
+def test_baseline_without_service_access(app, host):
+    from syschecker_server import baseline
+    checks = {c["id"]: c for c in baseline.evaluate(app.state.db, app.state.db.get_host(host.id))["checks"]}
+    assert checks["service_access"]["status"] == "na"
+
+
+def test_english_pages_never_translate_the_script(api, app, web, host):
+    """Die Vorschau zeigt auch auf Englisch genau das, was installiert wird; Formular und API geben es unverändert zurück."""
+    import html
+    import re
+    script = "#!/bin/bash\n# Zertifikate\n# keine Pakete\necho \"Skript fehlt\"   # Einstellungen\n"
+    sha = hashlib.sha256(script.encode()).hexdigest()
+    web.post("/account/language", data={"language": "en"})
+    host.config = ALLOW
+    for old in ("", "#!/bin/sh\n# Benutzer\n"):                     # neu anlegen, fremdes Skript ersetzen
+        if old:
+            host.box.script(old)
+        r = web.post(f"/hosts/{host.id}/service-access", data=_form(script=script, comment="Zertifikate"),
+                     follow_redirects=False)
+        host.work()
+        page = web.get(r.headers["location"]).text
+        pres = [html.unescape(p) for p in re.findall(r'<pre class="cmd"[^>]*>(.*?)</pre>', page, re.S)]
+        assert "Key line" in page and sha in page
+        if old:
+            assert any("-# Benutzer" in p and "+# Zertifikate" in p for p in pres), pres
+        else:
+            assert script in pres
+        field = re.search(r'name="a0_script"[^>]*>\n?(.*?)</textarea>', page, re.S).group(1)
+        assert html.unescape(field) == script and 'value="Zertifikate"' in page and 'page-sub">Zertifikate<' in page
+        cid = r.headers["location"].rsplit("/", 1)[1]
+        data = api.get(f"{host.url}/checks/{cid}", headers={"Accept-Language": "en"}).json()
+        assert data["spec"]["script"] == script and data["spec"]["comment"] == "Zertifikate"
+        assert "# Zertifikate" in data["result"]["script"]["diff"]

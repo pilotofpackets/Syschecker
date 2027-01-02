@@ -1,4 +1,12 @@
 [
+ "#!/bin/bash",
+ "/usr/local/sbin/intranet-certs",
+ "SHA-256 {0}",
+ "cmd fs-sm",
+ "intranet",
+ "mono wrap-any",
+ "sudo",
+ "{\"format\": \"syschecker-service-access\", \"version\": 1, …}",
  "· Swap {0} %",
  "#chform .ev-{0}",
  "{0}: Clients",

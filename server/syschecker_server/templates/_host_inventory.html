@@ -62,10 +62,10 @@
         <td class="mono">{{ u.shell }}</td>
         <td>{% if u.gone %}<span class="badge">gelöscht</span>{% elif u.locked %}<span class="badge crit" title="Keine Anmeldung möglich, auch nicht mit SSH-Schlüssel">Konto gesperrt</span>
           {% else %}<span class="badge {{ 'crit' if u.password == 'empty' else 'ok' if u.password == 'locked' else '' }}"{% if u.password == 'locked' %} title="Kein Passwort – Anmeldung nur mit SSH-Schlüssel"{% endif %}>{{ {'set': 'gesetzt', 'locked': 'keins', 'empty': 'LEER', 'unknown': '?'}.get(u.password, u.password) }}</span>{% endif %}</td>
-        <td>{% if u.admin %}<span class="badge crit">Admin</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td>{% if u.access %}<span class="badge wrap">Dienstzugang, nur {{ u.access.path }}</span>{% elif u.admin %}<span class="badge crit">Admin</span>{% else %}<span class="muted">–</span>{% endif %}</td>
         <td>{% for k in u['keys'] %}<div class="mono" title="{{ k.fingerprint }}">{{ k.type }} {{ k.fingerprint[7:23] }}… <span class="muted">{{ k.comment }}</span></div>{% else %}<span class="muted">–</span>{% endfor %}</td>
         {% if can('operator') %}<td class="nowrap">{% if u.busy %}<span class="badge warn">{{ u.busy }}</span> {{ m.joblink(u.busy_job) }}
-          {% elif not u.system and u.name != 'root' and not u.gone %}
+          {% elif not u.system and u.name != 'root' and not u.gone and not u.access %}
           <a class="btn small secondary" href="/changes/new?host_id={{ host.id }}&user_name={{ u.name|urlq }}&op=edit">bearbeiten</a>
           {% if u.locked %}<button type="button" class="small" data-open="dlg-acc-{{ loop.index }}">entsperren</button>
           {% else %}<button type="button" class="small secondary" data-open="dlg-acc-{{ loop.index }}">sperren</button>{% endif %}
@@ -74,6 +74,7 @@
       {% else %}<tr><td colspan="7" class="muted">Keine Konten gemeldet (Agent ab 0.3.0).</td></tr>{% endfor %}
     </table>
   </div>
+  {% if not host.pve_node %}{% include "_access_panel.html" %}{% endif %}
   {% if can('operator') %}
   <div class="panel">
     <div class="toolbar m-0"><h2 class="m-0">Benutzer anlegen, bearbeiten, löschen</h2>

@@ -9,7 +9,7 @@ import pytest
 TPL = Path(__file__).resolve().parent.parent / "server" / "syschecker_server" / "templates"
 FILES = sorted(TPL.glob("*.html"))
 # Mehrzeilig bleibt nur, was wirklich ein Text ist: Schlüssel/Zertifikate, Notizen, Nachrichten, fremde Konfiguration
-FREE_TEXT = re.compile(r'name="[^"]*(key|pem|cert|note|message|reason|text|comment|config|rclone|description|body|cmd|script|_ca)[^"]*"')
+FREE_TEXT = re.compile(r'name="[^"]*(key|pem|cert|note|message|reason|text|comment|config|rclone|description|body|cmd|script|_ca)[^"]*"|data-access-json')
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)

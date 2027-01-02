@@ -1,0 +1,33 @@
+{# Dienstzugänge eines Hosts (Reiter Benutzer). Erwartet: host, access_items, access_reason, access_outdated #}
+{% import "_access_macros.html" as am with context %}
+<div class="panel" id="dienstzugang">
+  <div class="toolbar m-0"><h2 class="m-0">Dienstzugänge</h2>
+    {% if can('admin') and not access_reason %}<button type="button" data-open="dlg-access">Dienstzugang anlegen</button>{% endif %}</div>
+  <p class="muted">Ein anderes System meldet sich per SSH an und darf genau einen Befehl ausführen, sonst nichts.</p>
+  {% if access_reason %}{% call m.hint('', 'info') %}{{ access_reason }}{% if access_outdated and can('operator') %} {{ m.job_button(host, agent_job, 'agent_update', 'Agent aktualisieren', 'accounts', 'Agent wird aktualisiert …', 'Agent aktualisiert', 'Agent-Update', small=true, confirm='Agent auf diesem Host aktualisieren? Die Datei wird nur mit gültiger Signatur installiert.') }}{% endif %}{% endcall %}
+  {% elif access_items %}
+  <table>
+    <tr><th>Zugang</th><th>Darf nur</th><th>Absender</th><th>Stand</th>{% if can('admin') %}<th></th>{% endif %}</tr>
+    {% for e in access_items %}
+    <tr><td><strong>{{ e.name|_keep }}</strong>{% if e.comment %}<br><span class="muted">{{ e.comment|_keep }}</span>{% endif %}</td>
+      <td><span class="mono wrap-any">{{ 'sudo ' if e.sudo }}{{ e.path|_keep }}</span>{% if e.pass_original_command %}<br><span class="muted">mit Anfrage</span>{% endif %}</td>
+      <td class="mono">{{ e['from']|join(', ') if e['from'] else 'alle' }}</td>
+      <td>{% if e.problems %}<span class="badge {{ 'crit' if e.problems|selectattr('code', 'in', access_open_codes)|list else 'warn' }}">Abweichung</span>{% for p in e.problems %}<div class="fs-13">{{ p.text }}</div>{% endfor %}{% if e.fix %}<pre class="cmd fs-sm">{{ e.fix|_keep }}</pre>{% endif %}{% else %}<span class="badge ok">ok</span>{% endif %}</td>
+      {% if can('admin') %}<td class="nowrap"><button type="button" class="small secondary" data-open="dlg-access-{{ loop.index }}">Ändern</button>
+        <button type="button" class="small secondary" data-open="dlg-access-del-{{ loop.index }}">Entfernen</button></td>{% endif %}</tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted m-0">Noch keine Dienstzugänge.</p>{% endif %}
+</div>
+{% if can('admin') and not access_reason %}
+{{ am.access_dialog('dlg-access', 'Dienstzugang anlegen', host, {}, 'accounts') }}
+{% for e in access_items %}
+{{ am.access_dialog('dlg-access-' ~ loop.index, 'Dienstzugang ändern', host, dict(e, sha256=''), 'accounts') }}
+{% call m.drawer('dlg-access-del-' ~ loop.index, 'Dienstzugang entfernen', e.name ~ ' auf ' ~ host.hostname, '/hosts/' ~ host.id ~ '/service-access/remove', '', 'Entfernen', danger=true) %}
+  <input type="hidden" name="name" value="{{ e.name }}">
+  <p class="mt-0">Schlüssel, sudo-Regel und Konto werden gelöscht. Das andere System kann sich danach nicht mehr anmelden.</p>
+  {% if e.script_installed %}<label class="toggle-row access-sw"><input type="checkbox" class="switch" name="remove_script" value="1"> <span><strong>Skript auch löschen</strong><small>{{ e.path }}</small></span></label>
+  {% else %}<p class="help">Das Skript {{ e.path }} bleibt, es stammt nicht von syschecker.</p>{% endif %}
+{% endcall %}
+{% endfor %}
+{% endif %}
