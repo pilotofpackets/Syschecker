@@ -47,6 +47,10 @@ update_pubkey =
 # (de)aktivieren geht immer). Achtung: entspricht beliebigem Code als root.
 allow_cron_command_edit = false
 
+# Dienstzugänge (docs/dienstzugang.md): Skripte aus der Weboberfläche installieren erlauben. Ohne das prüft der Agent
+# nur, ob das Skript da ist. Achtung: entspricht beliebigem Code als root. Bewusst nur hier einstellbar.
+allow_service_scripts = false
+
 # TLS-Zertifikate: zusätzliche Dateien (Glob-Muster, kommagetrennt) zu den üblichen Orten
 # (Let's Encrypt, nginx, Apache, HAProxy, Postfix, Dovecot, /etc/pki, /etc/ssl)
 cert_paths =

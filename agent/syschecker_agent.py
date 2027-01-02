@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-AGENT_VERSION = "0.11.38"
+AGENT_VERSION = "0.11.39"
 DEFAULT_CONFIG = "/etc/syschecker/agent.conf"
 DEFAULT_STATE = "/var/lib/syschecker/state.json"
 
@@ -1649,6 +1649,8 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "autoupdate": safe("autoupdate", lambda: get_autoupdate(backend), {}),
         "cron_command_edit": str(config.get("allow_cron_command_edit", "false")).lower() in ("1", "true", "yes"),
         "users": safe("users", lambda: get_users(), []),
+        "service_access": safe("service_access", lambda: get_service_access(), []),
+        "service_scripts": str(config.get("allow_service_scripts", "false")).lower() in ("1", "true", "yes"),
         "failed_units": safe("failed_units", lambda: get_failed_units(), []),
         "resources": safe("resources", lambda: get_resources(state), {}),
         "certs": safe("certs", lambda: get_certs(config, state, (net or {}).get("listening")), []),
@@ -1826,8 +1828,13 @@ def get_users(root: str = "/") -> list:
             pw = parts[1]
             shadow[parts[0]] = "empty" if pw == "" else "locked" if pw.startswith(("!", "*")) else "set"
     sudo_users, sudo_groups = parse_sudoers_principals(read_file(path("/etc/sudoers")))
+    # Unveränderte Regel eines Dienstzugangs: nur ein Befehl, also kein Administrator
+    narrow = {ACCESS_SUDO_PREFIX + a["name"]: ACCESS_NOTE + access_sudo_rule(a) + "\n"
+              for a in get_service_access(root) if a["sudo"]}
     try:
         for name in sorted(os.listdir(path("/etc/sudoers.d"))):
+            if name in narrow and read_file(os.path.join(path("/etc/sudoers.d"), name)) == narrow[name]:
+                continue
             u, g = parse_sudoers_principals(read_file(os.path.join(path("/etc/sudoers.d"), name)))
             sudo_users |= u
             sudo_groups |= g
@@ -3448,6 +3455,754 @@ def remove_user(params: dict, root: str = "/", run_cmd=None) -> tuple:
         os.unlink(sudo_file)
     return 0, "Benutzer %s gelöscht%s\n" % (name, " (mit Home-Verzeichnis)" if params.get("remove_home")
                                               else " (Home-Verzeichnis bleibt)"), ""
+
+
+# --------------------------------------------------------------------------
+# Dienstzugang (Job service_access): ein Konto, das per SSH genau einen festgelegten Befehl ausführen darf
+# --------------------------------------------------------------------------
+# Der Server schickt nur einzelne Felder. Schlüsselzeile und sudo-Regel baut der Agent selbst, nachdem er jedes Feld
+# noch einmal geprüft hat – es gibt kein Feld für SSH-Optionen oder sudo-Zeilen.
+
+ACCESS_STATE = "var/lib/syschecker/service-access.json"       # was syschecker angelegt hat (nur root, 0600)
+ACCESS_HEAD = "#syschecker-service-access 1 "                 # Ausgabezeile mit dem Ergebnis als JSON (liest der Server)
+ACCESS_SUDO_PREFIX = "95-syschecker-dienst-"                  # nicht 90-syschecker-: das sind Admins
+ACCESS_PATH_RE = re.compile(r"/usr/local/(sbin|bin)/[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+ACCESS_FROM_RE = re.compile(r"[0-9A-Fa-f:.]{2,45}(/[0-9]{1,3})?")
+ACCESS_KEY_RE = re.compile(r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|"
+                           r"sk-ecdsa-sha2-nistp256@openssh\.com)[ \t]+([A-Za-z0-9+/=]{20,12000})(?:[ \t]+(.*))?")
+ACCESS_FIELDS = ("name", "comment", "ssh_keys", "from", "path", "sudo", "pass_original_command", "sha256", "script")
+ACCESS_SCRIPT_MAX = 64 * 1024
+ACCESS_KEY_FILES = ("authorized_keys", "authorized_keys2")    # beide liest sshd von sich aus
+ACCESS_NOTE = "# syschecker: Dienstzugang, nicht von Hand aendern\n"
+
+
+def _printable(value, label: str, limit: int) -> str:
+    """Eine Zeile sichtbarer Text. isprintable() schließt auch U+2028, U+0085 und Richtungszeichen aus."""
+    text = str(value or "").strip()
+    if len(text) > limit or not text.isprintable():
+        raise ValueError("%s: höchstens %d Zeichen, eine Zeile, keine Steuerzeichen" % (label, limit))
+    return text
+
+
+def access_spec(raw) -> dict:
+    """Angaben eines Dienstzugangs prüfen und in eine feste Form bringen. Wirft ValueError."""
+    import base64
+    import hashlib
+    import ipaddress
+    if not isinstance(raw, dict):
+        raise ValueError("Dienstzugang: Angaben fehlen")
+    unknown = sorted(str(k) for k in raw if k not in ACCESS_FIELDS)
+    if unknown:
+        raise ValueError("Dienstzugang: unbekannte Felder: %s" % ", ".join(unknown)[:200])
+    name = raw.get("name")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", name) or name == "root":
+        raise ValueError("Ungültiger Kontoname: %r" % (name,))
+    path = raw.get("path")
+    if not isinstance(path, str) or not ACCESS_PATH_RE.fullmatch(path) or ".." in path:
+        raise ValueError("Befehl: nur ein Pfad direkt unter /usr/local/sbin oder /usr/local/bin, ohne Argumente")
+    if os.path.basename(path).startswith("syschecker"):
+        raise ValueError("Befehl: Programme von syschecker selbst sind nicht erlaubt")
+    for flag in ("sudo", "pass_original_command"):
+        if not isinstance(raw.get(flag, False), bool):
+            raise ValueError("%s: nur true oder false" % flag)
+    keys, seen = [], set()
+    if not isinstance(raw.get("ssh_keys"), list) or not 1 <= len(raw["ssh_keys"]) <= 10:
+        raise ValueError("1 bis 10 SSH-Schlüssel angeben")
+    for k in raw["ssh_keys"]:
+        m = ACCESS_KEY_RE.fullmatch(k.strip(" \t")) if isinstance(k, str) else None
+        try:
+            blob = base64.b64decode(m.group(2), validate=True) if m else b""
+        except ValueError:
+            blob = b""
+        kind = m.group(1).encode() if m else b""
+        if not m or blob[:4 + len(kind)] != len(kind).to_bytes(4, "big") + kind:
+            raise ValueError("Ungültiger SSH-Schlüssel (nur „Typ Schlüssel Kommentar“, ohne Optionen): %r" % str(k)[:40])
+        note = _printable(m.group(3), "Kommentar am SSH-Schlüssel", 100)
+        if blob not in seen:
+            seen.add(blob)
+            keys.append(" ".join(x for x in (m.group(1), base64.b64encode(blob).decode(), note) if x))
+    senders = []
+    if not isinstance(raw.get("from") or [], list) or len(raw.get("from") or []) > 20:
+        raise ValueError("Absender: Liste mit höchstens 20 Einträgen")
+    for f in raw.get("from") or []:
+        if not isinstance(f, str) or not ACCESS_FROM_RE.fullmatch(f):
+            raise ValueError("Ungültiger Absender: %r" % (f,))
+        try:
+            net = ipaddress.ip_network(f)
+        except ValueError:
+            raise ValueError("Ungültiger Absender: %s (Adresse oder Netz, z. B. 192.0.2.10 oder 192.0.2.0/24)" % f)
+        if net.prefixlen == 0:
+            raise ValueError("Absender %s erlaubt jede Adresse – dann das Feld leer lassen" % f)
+        text = str(net.network_address) if net.num_addresses == 1 else str(net)
+        if text not in senders:
+            senders.append(text)
+    sha = raw.get("sha256") or ""
+    if not isinstance(sha, str) or (sha and not re.fullmatch(r"[0-9a-f]{64}", sha)):
+        raise ValueError("SHA-256: 64 Zeichen 0-9 und a-f")
+    script = raw.get("script") or ""
+    if script:
+        try:
+            data = script.encode("utf-8") if isinstance(script, str) else b""
+        except UnicodeEncodeError:
+            data = b""
+        if not data.startswith(b"#!/") or b"\0" in data or b"\r" in data or len(data) > ACCESS_SCRIPT_MAX:
+            raise ValueError("Skript: Text mit „#!/…“ in der ersten Zeile, Zeilenenden wie unter Linux, höchstens %d KB"
+                             % (ACCESS_SCRIPT_MAX // 1024))
+        if not sha or hashlib.sha256(data).hexdigest() != sha:
+            raise ValueError("Skript: SHA-256 fehlt oder passt nicht zum Inhalt")
+    spec = {"name": name, "comment": _printable(raw.get("comment"), "Kommentar", 100), "ssh_keys": keys,
+            "from": senders, "path": path, "sudo": raw.get("sudo", False),
+            "pass_original_command": raw.get("pass_original_command", False), "sha256": sha, "script": script}
+    if max(len(line) for line in access_key_lines(spec)) > 8000:
+        raise ValueError("Schlüsselzeile zu lang für sshd – weniger Absender oder einen kürzeren Schlüssel verwenden")
+    return spec
+
+
+def access_key_lines(spec: dict) -> list:
+    """Zeilen für authorized_keys. „restrict“ schaltet Terminal, Weiterleitungen und ~/.ssh/rc ab."""
+    command = ("sudo " if spec["sudo"] else "") + spec["path"] + \
+        (' \\"$SSH_ORIGINAL_COMMAND\\"' if spec["pass_original_command"] else "")
+    options = "restrict" + (',from="%s"' % ",".join(spec["from"]) if spec["from"] else "") + ',command="%s"' % command
+    return ["%s %s" % (options, k) for k in spec["ssh_keys"]]
+
+
+def access_sudo_rule(spec: dict) -> str:
+    """sudo nur für diesen Pfad; ohne weitergegebene Anfrage verbietet \"\" jedes Argument."""
+    return "%s ALL=(root) NOPASSWD: %s%s" % (spec["name"], spec["path"],
+                                             "" if spec["pass_original_command"] else ' ""')
+
+
+def _access_sudo_file(root: str, name: str) -> str:
+    return os.path.join(root, "etc/sudoers.d", ACCESS_SUDO_PREFIX + name)
+
+
+def load_access(root: str = "/") -> dict:
+    data = load_state(os.path.join(root, ACCESS_STATE))
+    entries = data.get("access") if isinstance(data, dict) else None
+    return entries if isinstance(entries, dict) else {}
+
+
+def _save_access(root: str, entries: dict) -> None:
+    save_state(os.path.join(root, ACCESS_STATE), {"version": 1, "access": entries})
+
+
+def _sha(data) -> str:
+    import hashlib
+    return hashlib.sha256(data if isinstance(data, bytes) else data.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def _read_plain(path: str, limit: int = 1024 * 1024):
+    """Inhalt einer normalen Datei, ohne einem Link zu folgen. None = gibt es nicht; OSError bei Link, Gerät, Größe."""
+    import stat
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+            raise OSError("%s ist keine normale Datei oder zu groß" % path)
+        return fh.read()
+
+
+def _key_line(line: str):
+    """Zeile aus authorized_keys so zerlegen, wie sshd sie liest: (Optionen, Typ, Schlüssel, Kommentar).
+    None bei leerer Zeile und Kommentar. Anführungszeichen in Optionen zählen, Leerzeichen darin trennen nicht."""
+    text = line.strip(" \t\r")
+    if not text or text.startswith("#"):
+        return None
+    key_re = re.compile(r"((?:ssh|ecdsa|sk)-[A-Za-z0-9@.-]+)[ \t]+(\S+)[ \t]*(.*)", re.S)
+    m = key_re.fullmatch(text)
+    if m:
+        return ("",) + m.groups()
+    quoted, i = False, 0
+    while i < len(text) and (quoted or text[i] not in " \t"):
+        if text[i] == "\\" and text[i + 1:i + 2] == '"':
+            i += 1
+        elif text[i] == '"':
+            quoted = not quoted
+        i += 1
+    m = key_re.fullmatch(text[i:].strip(" \t"))
+    return (text[:i],) + (m.groups() if m else ("", "", ""))
+
+
+def _access_key_files(root: str, home: str) -> dict:
+    """{Dateiname: Text} der Schlüsseldateien im Home. Wirft OSError, wenn dort ein Link liegt."""
+    ssh_dir = os.path.join(root, home.lstrip("/"), ".ssh")
+    if os.path.islink(ssh_dir):
+        raise OSError("%s ist ein symbolischer Link" % ssh_dir)
+    out = {}
+    for fname in ACCESS_KEY_FILES:
+        data = _read_plain(os.path.join(ssh_dir, fname))
+        if data is not None:
+            out[fname] = data.decode("utf-8", "surrogateescape")
+    return out
+
+
+def _foreign_keys(files: dict, own: list, wanted: set) -> list:
+    """Schlüsselzeilen, die nicht von syschecker sind. sshd nimmt die erste passende Zeile: Steht derselbe Schlüssel
+    noch einmal ohne Einschränkung da, wäre der Dienstzugang wirkungslos."""
+    out = []
+    for fname in ACCESS_KEY_FILES:
+        for line in (files.get(fname) or "").split("\n"):
+            parts = _key_line(line)
+            if parts is None or (line in own and fname == ACCESS_KEY_FILES[0]):
+                continue
+            fp = ssh_key_fingerprint(parts[2])
+            note = "".join(c for c in parts[3] if c.isprintable())[:80]
+            out.append({"file": ".ssh/" + fname, "type": parts[1], "fingerprint": fp, "comment": note,
+                        "options": bool(parts[0]), "same": bool(fp) and fp in wanted})
+    return out
+
+
+def _access_owner(root: str) -> int:
+    return 0 if root == "/" else os.geteuid()                 # Tests laufen in einem eigenen Verzeichnis
+
+
+def access_dir(path: str, root: str = "/") -> tuple:
+    """Ordner des Skripts prüfen: (echter Ordner, Problem, Befehl zum Beheben). Kein Teil des Wegs darf anderen
+    gehören oder für sie schreibbar sein (das gilt auch für eine Gruppe wie „staff“ unter Debian)."""
+    owner, here = _access_owner(root), root
+    for part in os.path.dirname(path).strip("/").split("/"):
+        here = os.path.join(here, part)
+        shown = "/" + os.path.relpath(here, root)
+        try:
+            st = os.lstat(here)
+        except OSError:
+            return here, "Ordner %s fehlt" % shown, "install -d -o root -g root -m 0755 %s" % shown
+        if os.path.islink(here):                              # Fedora: /usr/local/sbin -> bin
+            target = os.path.realpath(here)
+            if st.st_uid != owner or target not in [os.path.join(os.path.realpath(root), "usr/local", d)
+                                                    for d in ("bin", "sbin")]:
+                return here, "%s ist ein Link an eine andere Stelle" % shown, ""
+            here = target
+            st = os.stat(here)
+        if st.st_uid != owner or st.st_mode & 0o022:
+            return here, "%s gehört nicht root oder ist für andere schreibbar" % shown, \
+                "chown root %s && chmod go-w %s" % (shown, shown)
+    return here, "", ""
+
+
+def access_script(path: str, sudo: bool, root: str = "/") -> dict:
+    """Zustand des Skripts: {exists, sha256, problem, fix}. problem ist leer, wenn nur root es ändern kann."""
+    import stat
+    folder, problem, fix = access_dir(path, root)
+    out = {"exists": False, "sha256": "", "problem": problem, "fix": fix, "dir": folder,
+           "no_dir": bool(problem) and not os.path.lexists(folder)}
+    full = os.path.join(folder, os.path.basename(path))
+    try:
+        st = os.lstat(full)
+    except OSError:
+        return out
+    out["exists"] = True
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        out["problem"] = out["problem"] or "%s ist ein Link oder keine normale Datei" % path
+        return out
+    try:
+        out["sha256"] = _sha(_read_plain(full, 20 * 1024 * 1024) or b"")
+    except OSError as e:
+        out["problem"] = out["problem"] or str(e)
+        return out
+    if not out["problem"] and (st.st_uid != _access_owner(root) or st.st_mode & 0o6022):
+        out["problem"] = "%s gehört nicht root oder ist für andere schreibbar" % path
+        out["fix"] = "chown root:root %s && chmod 0755 %s" % (path, path)
+    need = 0o100 if sudo else 0o005
+    if not out["problem"] and st.st_mode & need != need:
+        out["problem"] = "%s ist nicht ausführbar" % path
+        out["fix"] = "chmod 0755 %s" % path
+    return out
+
+
+def _access_sshd(name: str, run_cmd) -> tuple:
+    """Wirksame Einstellungen von sshd für dieses Konto -> (Hindernisse, Hinweise)."""
+    import fnmatch
+    sshd = shutil.which("sshd") or "/usr/sbin/sshd"
+    ensure_sshd_privsep_dir()
+    rc, out, err = run_cmd([sshd, "-T", "-C", "user=%s,host=localhost,addr=127.0.0.1" % name], timeout=30)
+    if rc != 0:
+        return ["Die Einstellungen von sshd lassen sich nicht lesen: %s" % ((err or out).strip()[-200:] or rc)], []
+    conf = {}
+    for line in out.splitlines():
+        key, _, value = line.partition(" ")
+        conf.setdefault(key.lower(), []).extend(value.split())
+    bad, notes = [], []
+    files = [f[3:] if f.startswith("%h/") else f for f in conf.get("authorizedkeysfile", [])]
+    if ".ssh/authorized_keys" not in files or any(f not in (".ssh/authorized_keys", ".ssh/authorized_keys2")
+                                                  for f in files):
+        bad.append("sshd liest Schlüssel hier aus %s statt aus ~/.ssh/authorized_keys" % (" ".join(files) or "keiner Datei"))
+    if conf.get("pubkeyauthentication") == ["no"]:
+        bad.append("sshd erlaubt hier keine Anmeldung mit Schlüssel (PubkeyAuthentication no)")
+    if conf.get("forcecommand", ["none"]) != ["none"]:
+        bad.append("sshd erzwingt für dieses Konto einen anderen Befehl (ForceCommand)")
+    users = [u.split("@", 1)[0] for u in conf.get("allowusers", [])]
+    if users and not any(fnmatch.fnmatchcase(name, u) for u in users):
+        notes.append("sshd lässt nur bestimmte Benutzer zu (AllowUsers) – %s dort eintragen" % name)
+    groups = conf.get("allowgroups", [])
+    if groups and not any(fnmatch.fnmatchcase(name, g) for g in groups):
+        notes.append("sshd lässt nur bestimmte Gruppen zu (AllowGroups) – Gruppe %s dort eintragen" % name)
+    if conf.get("authorizedkeyscommand", ["none"]) != ["none"]:
+        notes.append("sshd fragt zusätzlich ein Programm nach Schlüsseln (AuthorizedKeysCommand) – was es liefert, "
+                     "prüft syschecker nicht")
+    if conf.get("trustedusercakeys", ["none"]) != ["none"]:
+        notes.append("sshd vertraut SSH-Zertifikaten (TrustedUserCAKeys) – damit ist eine Anmeldung ohne diese "
+                     "Einschränkung möglich")
+    return bad, notes
+
+
+def _access_sudo_check(spec: dict, run_cmd) -> tuple:
+    """Was darf das Konto laut sudo wirklich? -> (Fehler, Hinweis). Zusätzliche Regeln ohne Passwort sind ein Fehler;
+    solche mit Passwort kann das Konto nicht nutzen, denn es hat keines."""
+    rc, out, err = run_cmd(["sudo", "-n", "-l", "-U", spec["name"]], timeout=30, env={"LC_ALL": "C", "LANGUAGE": "C"})
+    if rc == 127:
+        return ("sudo ist nicht installiert" if spec["sudo"] else ""), ""
+    head, _, body = out.partition("may run the following commands on ")
+    rules = [" ".join(r.split()) for r in re.split(r"\n[ \t]+(?=\()", body)[1:]]
+    want = access_sudo_rule(spec).split("ALL=", 1)[1]
+    if spec["sudo"] and want not in rules:
+        return "Die sudo-Regel wirkt nicht (wird /etc/sudoers.d eingebunden?) %s" % err.strip()[-200:], ""
+    extra = [r for r in rules if not (spec["sudo"] and r == want)]
+    free = [r for r in extra if "NOPASSWD" in r or re.search(r"!authenticate\b", head)]
+    if free:
+        return "Eine andere sudo-Regel erlaubt dem Konto mehr als diesen Befehl: %s" % free[0][:200], ""
+    return "", ("sudo kennt für dieses Konto weitere Regeln, die ein Passwort verlangen: %s" % extra[0][:200]
+                if extra else "")
+
+
+def _access_gecos(comment: str) -> str:
+    """Kommentar für /etc/passwd: ohne Doppelpunkt (trennt dort die Felder) und ohne Umlaute."""
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("Ä", "Ae"), ("Ö", "Oe"), ("Ü", "Ue"), ("ß", "ss")):
+        comment = comment.replace(a, b)
+    return re.sub(r"\s*:\s*", " - ", comment).encode("ascii", "replace").decode().strip()
+
+
+def _text_diff(old: bytes, new: str, path: str) -> str:
+    import difflib
+    a, b = old.decode("utf-8", "replace").splitlines(), new.splitlines()
+    text = "\n".join(difflib.unified_diff(a, b, path + " (jetzt)", path + " (neu)", lineterm=""))
+    return text[:20000] + ("\n[… gekürzt …]" if len(text) > 20000 else "")
+
+
+def access_plan(spec: dict, config: dict, root: str = "/", run_cmd=None) -> dict:
+    """Ist-Stand lesen und sagen, was „anwenden“ tun würde. Ändert nichts.
+    blockers = geht nicht, waiting = nur das Skript fehlt, confirm = ersetzt Fremdes und braucht die Vorschau."""
+    run_ = run_cmd or run
+    name, known = spec["name"], load_access(root).get(spec["name"]) or {}
+    entry = _passwd_entry(root, name)
+    blockers, confirm, changes, waiting = [], [], [], ""
+    managed = bool(entry and known and str(known.get("uid")) == entry[2])
+    home = entry[5] if managed else "/home/" + name
+    allow = str((config or {}).get("allow_service_scripts", "false")).lower() in ("1", "true", "yes")
+    lines, files, foreign, account_state = access_key_lines(spec), {}, [], None
+    if entry and not managed:
+        blockers.append("Das Konto %s gibt es hier schon und es wurde nicht als Dienstzugang angelegt – anderen Namen "
+                        "wählen" % name)
+    elif not entry:
+        if name in _group_members(root):
+            blockers.append("Eine Gruppe %s gibt es hier schon – anderen Namen wählen" % name)
+        if os.path.lexists(os.path.join(root, home.lstrip("/"))):
+            blockers.append("Den Ordner %s gibt es schon – erst ansehen und entfernen oder anderen Namen wählen" % home)
+        changes.append("Konto anlegen")
+    else:
+        shadow = _shadow_fields(root, name) or []
+        groups = sorted(g for g, m in _group_members(root).items() if name in m)
+        account_state = [entry[2:], shadow[1:8], groups]
+        if entry[6] != "/bin/sh" or entry[4] != _access_gecos(spec["comment"]) or groups or \
+                shadow[1:2] != ["*"] or any(x not in ("", "-1") for x in shadow[4:5] + shadow[6:8]):
+            changes.append("Konto anpassen")
+        try:
+            files = _access_key_files(root, home)
+        except OSError as e:
+            blockers.append(str(e))
+        try:
+            old_lines = access_key_lines(known)
+        except (KeyError, TypeError):
+            old_lines = []
+        foreign = _foreign_keys(files, lines + old_lines, {ssh_key_fingerprint(k.split()[1]) for k in spec["ssh_keys"]})
+        if foreign:
+            confirm.append("Andere Schlüssel dieses Kontos werden entfernt (%d)" % len(foreign))
+    if files.get(ACCESS_KEY_FILES[0]) != "\n".join([KEYS_BEGIN] + lines + [KEYS_END]) + "\n" or foreign:
+        changes.append("SSH-Schlüssel schreiben")
+    sudo_file = _access_sudo_file(root, name)
+    try:
+        sudo_now = _read_plain(sudo_file)
+    except OSError as e:
+        sudo_now = b""
+        blockers.append(str(e))
+    sudo_want = (ACCESS_NOTE + access_sudo_rule(spec) + "\n").encode() if spec["sudo"] else None
+    if sudo_now != sudo_want:
+        changes.append("sudo-Regel schreiben" if spec["sudo"] else "sudo-Regel entfernen")
+    if spec["sudo"] and root == "/" and not (shutil.which("sudo") and shutil.which("visudo")):
+        blockers.append("sudo ist nicht installiert")
+    bad, notes = _access_sshd(name, run_)
+    blockers += bad
+
+    script = access_script(spec["path"], spec["sudo"], root)
+    script.update(action="", diff="", allowed=allow)
+    install = bool(spec["script"]) and allow
+    if script["problem"] and (install or not script["no_dir"]):
+        blockers.append("Skript: " + script["problem"])
+    elif not script["exists"]:
+        if install:
+            script["action"] = "install"
+        else:
+            waiting = "%s fehlt auf diesem Host" % spec["path"]
+    elif spec["sha256"] and script["sha256"] != spec["sha256"]:
+        if install:
+            script["action"] = "replace"
+            if known.get("script_installed") != script["sha256"]:
+                confirm.append("%s wird ersetzt – die Datei stammt nicht von syschecker oder wurde geändert" % spec["path"])
+        else:
+            blockers.append("Skript: %s hat einen anderen Inhalt als angegeben (SHA-256)" % spec["path"])
+    elif known.get("sha256") and known.get("path") == spec["path"] and known["sha256"] != script["sha256"]:
+        notes.append("Das Skript wurde seit der letzten Bestätigung geändert – mit dem Anwenden gilt der jetzige Stand")
+    if script["action"]:
+        base = os.path.basename(spec["path"])
+        taken = [d for d in ("usr/bin", "usr/sbin", "bin", "sbin") if os.path.lexists(os.path.join(root, d, base))]
+        if taken:
+            blockers.append("Skript: %s gibt es schon als Programm des Systems (/%s/%s) – anderen Namen wählen"
+                            % (base, taken[0], base))
+        changes.append("Skript installieren" if script["action"] == "install" else "Skript ersetzen")
+        old = b"" if script["action"] == "install" else \
+            _read_plain(os.path.join(script["dir"], base), 20 * 1024 * 1024) or b""
+        script["diff"] = _text_diff(old, spec["script"], spec["path"])
+    public = {k: v for k, v in spec.items() if k != "script"}
+    stand = [public, known, entry is not None, account_state, {k: _sha(v) for k, v in files.items()},
+             _sha(sudo_now) if sudo_now is not None else None, [script[k] for k in ("exists", "sha256", "problem")],
+             bool(spec["script"]), allow]
+    script.pop("dir")
+    script.pop("no_dir")
+    return {"name": name, "managed": managed, "uid": int(entry[2]) if managed else None, "home": home,
+            "gecos": _access_gecos(spec["comment"]), "key_lines": lines, "remove_keys": foreign[:50],
+            "sudo_file": "/etc/sudoers.d/" + ACCESS_SUDO_PREFIX + name if spec["sudo"] else "",
+            "sudo_rule": access_sudo_rule(spec) if spec["sudo"] else "", "script": script, "blockers": blockers,
+            "waiting": waiting if not blockers else "", "confirm": confirm, "warnings": notes, "changes": changes,
+            "expect": _sha(json.dumps(stand, sort_keys=True))}
+
+
+def _access_result(action: str, plan: dict, text: str, ok: bool) -> str:
+    return "%s\n%s%s\n" % (text.rstrip("\n"), ACCESS_HEAD,
+                           json.dumps(dict(plan, action=action, ok=ok), ensure_ascii=False))
+
+
+def _write_root_file(path: str, data: bytes, mode: int, check=None) -> None:
+    """Datei atomar schreiben (root:root). check(tmp) -> Fehlertext verwirft sie, der alte Stand bleibt."""
+    tmp = "%s.syschecker-%d.tmp" % (path, os.getpid())        # sudo überliest Dateien mit Punkt im Namen
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            if os.geteuid() == 0:
+                os.fchown(fh.fileno(), 0, 0)
+            os.fchmod(fh.fileno(), mode)
+            os.fsync(fh.fileno())
+        problem = check(tmp) if check else ""
+        if problem:
+            raise RuntimeError(problem)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def _as_account(root: str, name: str, func) -> bool:
+    """Im Home des Kontos nur mit dessen Rechten schreiben – sonst könnte ein Link root an andere Stellen führen."""
+    if root != "/":
+        func()
+        return True
+    ids = entry_ids(root, name)
+    return bool(ids) and run_as_user(ids, func)
+
+
+def _restorecon(path: str, root: str, run_cmd) -> None:
+    if root == "/" and shutil.which("restorecon"):
+        run_cmd(["restorecon", "-R", path])
+
+
+def _write_access_keys(root: str, name: str, home: str, lines: list, run_cmd) -> None:
+    ssh_dir = os.path.join(root, home.lstrip("/"), ".ssh")
+    content = "\n".join([KEYS_BEGIN] + lines + [KEYS_END]) + "\n" if lines else ""
+
+    def write():
+        os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
+        if os.path.islink(ssh_dir):
+            raise OSError("%s ist ein symbolischer Link" % ssh_dir)
+        os.chmod(ssh_dir, 0o700)
+        ak = os.path.join(ssh_dir, ACCESS_KEY_FILES[0])
+        tmp = "%s.syschecker-%d" % (ak, os.getpid())
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        second = os.path.join(ssh_dir, ACCESS_KEY_FILES[1])
+        if os.path.lexists(second):
+            os.unlink(second)
+        os.replace(tmp, ak)
+
+    if not _as_account(root, name, write) or _access_key_files(root, home) != {ACCESS_KEY_FILES[0]: content}:
+        raise RuntimeError("SSH-Schlüssel konnten nicht als %s geschrieben werden (Home-Verzeichnis prüfen)" % name)
+    _restorecon(ssh_dir, root, run_cmd)
+
+
+def access_apply(spec: dict, config: dict, expect: str = "", wait: bool = False, root: str = "/", run_cmd=None) -> tuple:
+    """Dienstzugang anlegen oder ändern. Ohne ``expect`` (Profil, Bauplan) wird nichts Fremdes ersetzt; mit ``expect``
+    (Wert aus der Vorschau) nur, wenn der Stand noch derselbe ist. Schlägt etwas fehl, gilt wieder der alte Stand."""
+    run_ = run_cmd or run
+    name = spec["name"]
+    plan = access_plan(spec, config, root, run_)
+
+    def refuse(rc, text):
+        return rc, _access_result("apply", plan, text, False), ""
+    if plan["blockers"]:
+        return refuse(3, "Dienstzugang %s nicht angelegt:\n- %s" % (name, "\n- ".join(plan["blockers"])))
+    if plan["waiting"]:
+        text = "Dienstzugang %s wartet auf das Skript: %s. Es wurde nichts angelegt." % (name, plan["waiting"])
+        return (0 if wait else 3), _access_result("apply", plan, text, False), ""
+    if expect and expect != plan["expect"]:
+        return refuse(4, "Der Stand hat sich seit der Vorschau geändert – bitte neu prüfen. Es wurde nichts geändert.")
+    if plan["confirm"] and not expect:
+        return refuse(4, "Dienstzugang %s braucht eine Bestätigung auf der Host-Seite:\n- %s"
+                      % (name, "\n- ".join(plan["confirm"])))
+    entries = load_access(root)
+    script = access_script(spec["path"], spec["sudo"], root)
+    if not plan["changes"] and (entries.get(name) or {}).get("sha256") == script["sha256"] and \
+            all((entries.get(name) or {}).get(k) == spec[k] for k in ("comment", "from", "ssh_keys")):
+        error, note = _access_sudo_check(spec, run_)
+        if error:
+            return refuse(1, error)
+        return 0, _access_result("apply", plan, "Dienstzugang %s ist bereits so eingerichtet – nichts geändert." % name,
+                                 True), ""
+    undo, log_lines = [], []
+
+    def call(cmd, what, fine=(0,)):
+        rc, out, err = run_(cmd)
+        if rc not in fine:
+            raise RuntimeError("%s: %s" % (what, (err or out).strip()[-300:] or "Fehler %s" % rc))
+    try:
+        target = os.path.join(script["dir"], os.path.basename(spec["path"]))
+        if plan["script"]["action"]:
+            old = _read_plain(target, 20 * 1024 * 1024)
+            _write_root_file(target, spec["script"].encode("utf-8"), 0o755)
+            undo.append((lambda: os.unlink(target)) if old is None else (lambda: _write_root_file(target, old, 0o755)))
+            _restorecon(target, root, run_)
+            log_lines.append("Skript %s %s (SHA-256 %s)" % (
+                spec["path"], "installiert" if old is None else "ersetzt", spec["sha256"]))
+        home = plan["home"]
+        if not plan["managed"]:
+            call(["useradd", "--system", "--create-home", "--home-dir", home, "--shell", "/bin/sh", "--user-group",
+                  "--comment", plan["gecos"], "--password", "*", name], "Konto anlegen")
+            undo.append(lambda: call(["userdel", "-r", name], "Konto löschen", (0, 12)))
+            log_lines.append("Konto %s angelegt (ohne Passwort)" % name)
+        elif "Konto anpassen" in plan["changes"]:
+            call(["usermod", "--shell", "/bin/sh", "--comment", plan["gecos"], "--password", "*", "--groups", "", name],
+                 "Konto anpassen")
+            log_lines.append("Konto %s angepasst" % name)
+        if not plan["managed"] or "Konto anpassen" in plan["changes"]:
+            # kein Ablauf: Mit PAM lehnt sshd sonst auch den Schlüssel ab, sobald das (leere) Passwort „abläuft“
+            call(["chage", "--maxdays", "-1", "--inactive", "-1", "--expiredate", "-1", name], "Ablauf abschalten")
+        sudo_file = _access_sudo_file(root, name)
+        old_sudo = _read_plain(sudo_file)
+
+        def put_sudo(data):
+            if data is None:
+                if os.path.lexists(sudo_file):
+                    os.unlink(sudo_file)
+                return
+            os.makedirs(os.path.dirname(sudo_file), exist_ok=True)
+
+            def check(tmp):
+                rc, out, err = run_(["visudo", "-cf", tmp])
+                return "" if rc == 0 else "sudo-Regel ungültig, alter Stand bleibt: %s" % (err or out).strip()[-300:]
+            _write_root_file(sudo_file, data, 0o440, check)
+        want = (ACCESS_NOTE + access_sudo_rule(spec) + "\n").encode() if spec["sudo"] else None
+        if old_sudo != want:
+            put_sudo(want)
+            undo.append(lambda: put_sudo(old_sudo))
+            _restorecon(sudo_file, root, run_)
+            log_lines.append("sudo-Regel gesetzt: %s" % access_sudo_rule(spec) if want else "sudo-Regel entfernt")
+        error, note = _access_sudo_check(spec, run_)
+        if error:
+            raise RuntimeError(error)
+        if note:
+            plan["warnings"].append(note)
+        # Der Schlüssel kommt zuletzt: Erst wenn alles andere stimmt, kann sich jemand anmelden
+        if "SSH-Schlüssel schreiben" in plan["changes"]:
+            if plan["managed"]:
+                before = access_key_lines(entries[name])
+                undo.append(lambda: _write_access_keys(root, name, home, before, run_))
+            _write_access_keys(root, name, home, access_key_lines(spec), run_)
+            log_lines.append("SSH-Schlüssel hinterlegt (%d)%s" % (len(spec["ssh_keys"]), (
+                ", andere entfernt (%d)" % len(plan["remove_keys"])) if plan["remove_keys"] else ""))
+        old_entry = entries.get(name) or {}
+        ours = spec["sha256"] if plan["script"]["action"] else \
+            old_entry.get("script_installed", "") if old_entry.get("path") == spec["path"] else ""
+        entries[name] = dict({k: v for k, v in spec.items() if k != "script"}, script_installed=ours,
+                             uid=int(_passwd_entry(root, name)[2]),
+                             sha256=access_script(spec["path"], spec["sudo"], root)["sha256"])
+        _save_access(root, entries)
+    except (OSError, RuntimeError, ValueError, TypeError) as e:
+        failed = []
+        for step in reversed(undo):
+            try:
+                step()
+            except (OSError, RuntimeError) as again:
+                failed.append(str(again))
+        text = "Dienstzugang %s nicht eingerichtet: %s\n%s" % (
+            name, e, "Nicht alles ließ sich zurücknehmen: %s" % "; ".join(failed) if failed else "Der alte Stand gilt wieder.")
+        return 1, _access_result("apply", plan, text, False), ""
+    log_lines += ["Hinweis: " + w for w in plan["warnings"]]
+    return 0, _access_result("apply", plan, "Dienstzugang %s eingerichtet, nur %s\n%s" % (
+        name, spec["path"], "\n".join(log_lines)), True), ""
+
+
+def _home_untouched(root: str, home: str) -> bool:
+    """Liegt im Home nur, was beim Anlegen entstanden ist? Sonst bleibt es beim Entfernen stehen."""
+    base = os.path.join(root, home.lstrip("/"))
+    for folder, dirs, names in os.walk(base):
+        rel = os.path.relpath(folder, base)
+        for n in names + [d for d in dirs if os.path.islink(os.path.join(folder, d))]:
+            part = os.path.normpath(os.path.join(rel, n))
+            if part in (".ssh/authorized_keys", ".ssh/authorized_keys2", ".cache/motd.legal-displayed"):
+                continue
+            try:
+                if _read_plain(os.path.join(folder, n)) != _read_plain(os.path.join(root, "etc/skel", part)):
+                    return False
+            except OSError:
+                return False
+    return True
+
+
+def access_remove(name, remove_script: bool = False, root: str = "/", run_cmd=None) -> tuple:
+    """Dienstzugang entfernen: nur, was syschecker selbst angelegt hat. Das Skript nur auf Wunsch."""
+    run_ = run_cmd or run
+    if not isinstance(name, str) or not USERNAME_RE.fullmatch(name):
+        raise ValueError("Ungültiger Kontoname: %r" % (name,))
+    entries = load_access(root)
+    known = entries.get(name)
+    if not known:
+        if _passwd_entry(root, name):
+            return 2, "", "%s wurde nicht als Dienstzugang angelegt und bleibt unverändert" % name
+        return 0, "Dienstzugang %s gibt es auf diesem Host nicht – nichts zu tun\n" % name, ""
+    entry, log_lines = _passwd_entry(root, name), []
+    ours = bool(entry) and str(known.get("uid")) == entry[2]
+    if ours and os.path.isdir(os.path.join(root, entry[5].lstrip("/"))):
+        try:
+            _write_access_keys(root, name, entry[5], [], run_)    # zuerst die Anmeldung sperren
+            log_lines.append("SSH-Schlüssel entfernt")
+        except (OSError, RuntimeError) as e:                      # das Konto verschwindet trotzdem
+            log_lines.append("SSH-Schlüssel nicht entfernt: %s" % e)
+    sudo_file = _access_sudo_file(root, name)
+    if os.path.lexists(sudo_file):
+        os.unlink(sudo_file)
+        log_lines.append("sudo-Regel entfernt")
+    if ours:
+        clean = _home_untouched(root, entry[5])
+        rc, out, err = run_(["userdel"] + (["-r"] if clean else []) + [name])
+        if rc not in (0, 12):
+            hint = " – es läuft noch ein Programm des Kontos, gleich noch einmal versuchen" if rc == 8 else ""
+            return rc, "\n".join(log_lines) + "\n", "Konto %s nicht gelöscht: %s%s" % (name, (err or out).strip(), hint)
+        log_lines.append("Konto %s gelöscht" % name)
+        if not clean:
+            log_lines.append("%s bleibt, weil dort weitere Dateien liegen" % entry[5])
+    elif entry:
+        log_lines.append("Das Konto %s wurde inzwischen neu angelegt und bleibt" % name)
+    path, sha = known.get("path") or "", known.get("script_installed") or ""
+    if remove_script:
+        used = [n for n, e in entries.items() if n != name and e.get("path") == path]
+        now = access_script(path, False, root) if ACCESS_PATH_RE.fullmatch(path) else {}
+        if not sha:
+            log_lines.append("%s bleibt: nicht von syschecker installiert" % path)
+        elif used:
+            log_lines.append("%s bleibt: wird auch von %s verwendet" % (path, ", ".join(used)))
+        elif now.get("exists") and now.get("sha256") != sha:
+            log_lines.append("%s bleibt: seit der Installation geändert" % path)
+        elif now.get("exists"):
+            os.unlink(os.path.join(now["dir"], os.path.basename(path)))
+            log_lines.append("Skript %s gelöscht" % path)
+    entries.pop(name)
+    _save_access(root, entries)
+    return 0, "Dienstzugang %s entfernt\n%s\n" % (name, "\n".join(log_lines)), ""
+
+
+def service_access_job(params: dict, config: dict, root: str = "/", run_cmd=None) -> tuple:
+    action = params.get("action")
+    if action == "remove":
+        return access_remove(params.get("name"), params.get("remove_script") is True, root, run_cmd)
+    if action not in ("check", "apply"):
+        raise ValueError("Dienstzugang: unbekannte Aktion")
+    spec = access_spec(params.get("spec"))
+    if action == "apply":
+        return access_apply(spec, config, str(params.get("expect") or ""), params.get("wait") is True, root, run_cmd)
+    plan = access_plan(spec, config, root, run_cmd)
+    text = "Dienstzugang %s geprüft, nichts geändert" % spec["name"]
+    for label, items in (("Geht nicht", plan["blockers"]), ("Wartet", [plan["waiting"]] if plan["waiting"] else []),
+                         ("Braucht Bestätigung", plan["confirm"]), ("Hinweis", plan["warnings"]), ("Ändert", plan["changes"])):
+        text += "".join("\n%s: %s" % (label, i) for i in items)
+    return 0, _access_result("check", plan, text, True), ""
+
+
+def get_service_access(root: str = "/") -> list:
+    """Dienstzugänge dieses Hosts mit Abweichungen vom bestätigten Stand (für Inventar und Grundcheck)."""
+    out, entries = [], load_access(root)
+    for name, known in sorted(entries.items()):
+        try:
+            lines, rule = access_key_lines(known), access_sudo_rule(known)
+            fps = {ssh_key_fingerprint(k.split()[1]) for k in known["ssh_keys"]}
+        except (KeyError, TypeError, IndexError, AttributeError):
+            continue
+        entry, problems = _passwd_entry(root, name), []
+
+        def add(code, text):
+            problems.append({"code": code, "text": text})
+        script = access_script(known["path"], known["sudo"], root)
+        if not entry or entry[2] != str(known.get("uid")):
+            add("account", "Das Konto fehlt" if not entry else "Das Konto wurde neu angelegt")
+        else:
+            try:
+                files = _access_key_files(root, entry[5])
+            except OSError as e:
+                files = {}
+                add("keys", str(e))
+            have = (files.get(ACCESS_KEY_FILES[0]) or "").split("\n")
+            if any(line not in have for line in lines):
+                add("keys", "Schlüsselzeile fehlt oder wurde geändert")
+            foreign = _foreign_keys(files, lines, fps)
+            if any(f["same"] for f in foreign):
+                add("key_open", "Derselbe Schlüssel steht noch einmal ohne diese Einschränkung in der Datei")
+            elif foreign:
+                add("key_foreign", "Das Konto hat weitere Schlüssel (%d)" % len(foreign))
+            if any(name in m for g, m in _group_members(root).items() if g in ADMIN_GROUPS):
+                add("group", "Das Konto ist in einer Administrator-Gruppe")
+        others = []
+        for line in read_file(os.path.join(root, "etc/passwd")).splitlines():
+            parts = line.split(":")
+            if len(parts) < 7 or parts[0] == name or parts[5] in ("", "/", "/nonexistent") or parts[0] in others:
+                continue
+            for fname in ACCESS_KEY_FILES:
+                text = read_file(os.path.join(root, parts[5].lstrip("/"), ".ssh", fname))
+                if any(k and ssh_key_fingerprint(k[2]) in fps and "command=" not in k[0]
+                       for k in map(_key_line, text.split("\n"))) and parts[0] not in others:
+                    others.append(parts[0])
+        if others:
+            add("key_open", "Derselbe Schlüssel gilt ohne Einschränkung auch für: %s" % ", ".join(others[:10]))
+        try:
+            sudo_now = _read_plain(_access_sudo_file(root, name))
+        except OSError:
+            sudo_now = b""
+        if sudo_now != ((ACCESS_NOTE + rule + "\n").encode() if known["sudo"] else None):
+            add("sudo", "Die sudo-Regel fehlt oder wurde geändert")
+        if not script["exists"]:
+            add("script_missing", "%s fehlt" % known["path"])
+        elif script["problem"]:
+            add("script_open", script["problem"])
+        elif script["sha256"] != known.get("sha256"):
+            add("script_changed", "%s wurde seit der Bestätigung geändert" % known["path"])
+        out.append({"name": name, "comment": known.get("comment") or "", "path": known["path"], "sudo": known["sudo"],
+                    "pass_original_command": known["pass_original_command"], "from": known.get("from") or [],
+                    "ssh_keys": known["ssh_keys"], "fingerprints": sorted(fps), "sha256": script["sha256"],
+                    "confirmed_sha256": known.get("sha256") or "", "script_installed": bool(known.get("script_installed")),
+                    "fix": script["fix"], "problems": problems})
+    return out
 
 
 SERVICE_RE = re.compile(r"^[A-Za-z0-9@._:-]{1,120}$")
@@ -5151,6 +5906,7 @@ def load_config(path: str) -> dict:
     cfg.setdefault("image_check_interval", "21600")
     cfg.setdefault("update_pubkey", "")
     cfg.setdefault("allow_cron_command_edit", "false")
+    cfg.setdefault("allow_service_scripts", "false")
     cfg.setdefault("git_roots", "")
     cfg.setdefault("cert_paths", "")
     cfg.setdefault("cert_ports", CERT_PORTS)
@@ -7078,6 +7834,8 @@ def execute_job(job: dict, backend: PackageBackend, config: dict = None, state: 
             rc, out, err = edit_user(params)
         elif jtype == "user_remove":
             rc, out, err = remove_user(params)
+        elif jtype == "service_access":
+            rc, out, err = service_access_job(params, config or {})
         elif jtype == "linux_harden":
             rc, out, err = linux_harden(params)
         elif jtype == "cis_scan":
