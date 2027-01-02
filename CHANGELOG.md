@@ -7,6 +7,13 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.18.0] – 2027-01-02
+
+Linux-Agent 0.11.40. Den neuen Agent brauchen nur Hosts, auf denen du einen Dienstzugang anlegen willst.
+
+**Sicherheit:** Mit diesem Agent können Admins Skripte auf Linux-Hosts ablegen, die als root laufen. Wer das auf einem Host
+nicht will, trägt dort `allow_service_scripts = false` in die agent.conf ein. Auf Proxmox-Nodes geht es nie.
+
 ### Neu
 - **Dienstzugang:** ein eingeschränktes Linux-Konto, mit dem sich ein anderes System per SSH anmeldet und genau einen
   festgelegten Befehl ausführen darf, auf Wunsch als root. Am Host unter *Konten*, in Profilen und Bauplänen und über die
