@@ -18,7 +18,7 @@ Beide verlängern sich bei Nutzung und laufen nach 90 Tagen ohne Nutzung ab. „
       <td>{% if not d.push.enabled %}<span class="muted">aus</span>{% else %}
         {% if d.push.apns %}<span class="badge ok" title="Apple Push ({{ d.push.apns_env }})">Push</span>{% endif %}
         {% if d.push.local_push_connected %}<span class="badge ok" title="Local Push im Firmen-WLAN verbunden">WLAN live</span>{% endif %}
-        <span class="muted">ab {{ {'info': 'Info', 'warning': 'Warnung', 'critical': 'kritisch'}[d.push.min_severity] }}{% if d.push.events %}, {{ d.push.events|length }} Ereignisarten{% endif %}</span>
+        <span class="muted">ab {{ {'info': 'Info', 'warning': 'Warnung', 'critical': 'kritisch'}[d.push.min_severity] }}{% if d.push.events %}, {{ d.push.events|length }} Ereignisarten{% endif %}{% if not d.push.clients %}, ohne Clients{% endif %}</span>
         {% if d.push.last_push_error %}<div class="sub" style="color:var(--crit)">{{ d.push.last_push_error }}</div>{% endif %}{% endif %}</td>
       <td>{{ d.expires_at|dt }}</td>
       <td><form class="inline" method="post" action="/settings/devices/{{ d.id }}/revoke" data-confirm="Gerät {{ d.name }} von {{ d.username }} abmelden?"><button class="small danger" type="submit">abmelden</button></form></td></tr>

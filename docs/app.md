@@ -38,7 +38,7 @@ Beide laufen 90 Tage und verlängern sich bei Nutzung. Ein Gerät, das 90 Tage n
 
 ## Meldungen auf dem Gerät
 
-Alle Ereignisse des Servers landen, unabhängig davon, ob E-Mail, Slack usw. eingerichtet sind, 30 Tage lang im **Meldungs-Feed**. Ausgenommen sind Hosts im Wartungsmodus. Kontoereignisse (Sperre, Admin-Rechte, Benutzer angelegt/gelöscht) sehen nur Admins. In der App stellt jeder ein, welche Ereignisarten und ab welcher Schwere er Mitteilungen bekommt. Voreingestellt sind dieselben Ereignisse wie bei den Benachrichtigungen im Web, ab „Warnung“. Der Server übernimmt diese Auswahl für Push und Stream.
+Alle Ereignisse des Servers landen, unabhängig davon, ob E-Mail, Slack usw. eingerichtet sind, 30 Tage lang im **Meldungs-Feed**. Ausgenommen sind Hosts im Wartungsmodus. Kontoereignisse (Sperre, Admin-Rechte, Benutzer angelegt/gelöscht) sehen nur Admins. In der App stellt jeder ein, welche Ereignisarten und ab welcher Schwere er Mitteilungen bekommt. Voreingestellt sind dieselben Ereignisse wie bei den Benachrichtigungen im Web, ab „Warnung“. Der Server übernimmt diese Auswahl für Push und Stream. Mitteilungen zu Clients (Notebooks, PCs) lassen sich je Gerät abschalten (`push_clients: false`); im Feed stehen sie weiter, gekennzeichnet mit `"client": true`.
 
 | Weg | Echtzeit? | Braucht | Inhalt verlässt das Netz? |
 |---|---|---|---|

@@ -20,7 +20,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from . import catalog, proxmox, restore, runlock, safety, vmmove, vms
+from . import catalog, proxmox, restore, runlock, safety, teams, vmmove, vms
 from .db import Database
 from .deps import api_role, api_user, get_db
 from .provisioning import base_url, ca_pem
@@ -640,6 +640,27 @@ def set_auto_start(cluster_id: int, vmid: int, body: AutoStartIn, user: str = De
     vms.set_auto_start(db, cluster_id, vmid, body.enabled)
     db.audit(user, "vm.auto_start", f"{vm['cluster']}/{vmid} {vm['name']}: {'an' if body.enabled else 'aus'}")
     return {"auto_start": body.enabled}
+
+
+class VmTeamIn(BaseModel):
+    team: str | int | None = Field(None, description="Name oder ID; leer = keins")
+
+
+@router.put("/proxmox/vms/{cluster_id}/{vmid}/team")
+def set_team(cluster_id: int, vmid: int, body: VmTeamIn, user: str = Depends(api_role("operator")),
+             db: Database = Depends(get_db)):
+    """Team einer VM ohne Agent: bekommt die Meldungen zu Ausfall, Ping und Sicherung. Für VMs mit Agent gilt das Team der
+    Maschine (409)."""
+    vm = _vm_or_404(db, cluster_id, vmid, templates=False)
+    _require_vm(db, user, cluster_id, vmid)
+    if vm["host_id"]:
+        raise HTTPException(status_code=409, detail="Auf dieser VM läuft ein Agent – das Team an der Maschine eintragen")
+    t = teams.get_team(db, str(body.team)) if body.team not in (None, "") else None
+    if body.team not in (None, "") and not t:
+        raise HTTPException(status_code=400, detail="Team gibt es nicht")
+    teams.set_vm_team(db, cluster_id, vmid, t)
+    db.audit(user, "vm.team", f"{vm['cluster']}/{vmid} {vm['name']}: {t['name'] if t else '–'}")
+    return {"team_id": t["id"] if t else None, "team": t["name"] if t else ""}
 
 
 @router.post("/proxmox/vms/{cluster_id}/{vmid}/guest")

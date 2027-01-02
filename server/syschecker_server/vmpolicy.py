@@ -501,7 +501,8 @@ def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None,
             tasks.log_line(db, tid, msg)
             tasks.finish(db, tid, True, msg)
             if notifier:
-                notifier.emit("backup_ok", f"VM {vm['vmid']} {vm.get('name') or ''} gesichert", msg)
+                notifier.emit("backup_ok", f"VM {vm['vmid']} {vm.get('name') or ''} gesichert", msg,
+                              vm=(vm["cluster_id"], vm["vmid"]))
             try:
                 refresh_backups(db, vm)
             except proxmox.ProxmoxError:
@@ -513,7 +514,7 @@ def backup_once(db: Database, vm: dict, target1_id: int, target2_id: int | None,
             tasks.finish(db, tid, False, str(e).splitlines()[0][:300])
             if notifier:
                 notifier.emit("backup_failed", f"Sicherung von VM {vm['vmid']} {vm.get('name') or ''} fehlgeschlagen",
-                              str(e)[:300])
+                              str(e)[:300], vm=(vm["cluster_id"], vm["vmid"]))
     threading.Thread(target=go, name=f"vm-backup-once-{vm['cluster_id']}-{vm['vmid']}", daemon=True).start()
     return rid
 

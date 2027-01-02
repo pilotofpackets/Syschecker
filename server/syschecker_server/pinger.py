@@ -157,12 +157,13 @@ class Pinger:
                     self.db.execute("UPDATE proxmox_vms SET ping_alert = 1 WHERE cluster_id = ? AND vmid = ?", key)
                     if self.notifier:
                         self.notifier.emit("vm_unreachable", f"VM {vm['name'] or vm['vmid']} ({vm['ip']}) antwortet "
-                                                             "nicht mehr auf Ping", "läuft laut Proxmox, ohne Agent")
+                                                             "nicht mehr auf Ping", "läuft laut Proxmox, ohne Agent", vm=key)
             else:
                 self.db.execute("UPDATE proxmox_vms SET ping_checked_at = ?, ping_ms = ?, ping_ok_at = ?, "
                                 "ping_alert = 0 WHERE cluster_id = ? AND vmid = ?", (now, round(rtt, 2), now, *key))
                 if vm["ping_alert"] and self.notifier:
-                    self.notifier.emit("vm_reachable", f"VM {vm['name'] or vm['vmid']} ({vm['ip']}) wieder erreichbar")
+                    self.notifier.emit("vm_reachable", f"VM {vm['name'] or vm['vmid']} ({vm['ip']}) wieder erreichbar",
+                                       vm=key)
         return len(results)
 
     def run_once(self) -> int:

@@ -15,6 +15,7 @@ router = APIRouter(include_in_schema=False)
 
 
 def _ctx(request: Request, db: Database, show: str = "active") -> dict:
+    from .notify import CLIENT_EVENTS
     cfg = oncall.config(db)
     me = current_user(request) or {}
     users = db.list_users()
@@ -26,6 +27,7 @@ def _ctx(request: Request, db: Database, show: str = "active") -> dict:
             "STEP_COUNT": oncall.MAX_STEPS, "users_": [u for u in users if not u["disabled"]],
             "users_no_email": [u["username"] for u in users if not u["email"] and u["username"] in cfg["members"]],
             "critical_events": critical, "selected_kinds": cfg["kinds"] or [k for k, _ in critical],
+            "client_events_": [(k, label) for k, label in critical if k in CLIENT_EVENTS], "selected_client_kinds": cfg["client_kinds"],
             "may_handle": oncall.may_handle(db, me.get("username", "")), "me": me.get("username", "")}
 
 
@@ -61,7 +63,8 @@ def _form_settings(form) -> dict:
     return {"enabled": form.get("enabled") == "1", "members": members, "contacts": contacts,
             "period": form.get("period") or "week", "handover_day": form.get("handover_day") or 0,
             "handover_time": form.get("handover_time") or "", "anchor": form.get("anchor") or "", "steps": steps,
-            "repeat": form.get("repeat") or 0, "kinds": form.getlist("kinds")}
+            "repeat": form.get("repeat") or 0, "kinds": form.getlist("kinds"),
+            "client_kinds": form.getlist("client_kinds") if form.get("client_mode") == "own" else None}
 
 
 @router.post("/oncall/settings", response_class=HTMLResponse)
@@ -79,7 +82,7 @@ async def oncall_settings(request: Request, user: str = Depends(web_role("admin"
         ctx = _ctx(request, db)
         draft = dict(ctx["cfg"], **{k: v for k, v in body.items() if k != "kinds"})
         draft["kinds"] = body["kinds"]
-        ctx.update(cfg=draft, selected_kinds=body["kinds"], who=oncall.who(db), error=str(e))
+        ctx.update(cfg=draft, selected_kinds=body["kinds"], selected_client_kinds=body["client_kinds"], who=oncall.who(db), error=str(e))
         return render(request, "oncall.html", edit="settings", **ctx)
     return redirect("/oncall", msg="Bereitschaft gespeichert")
 

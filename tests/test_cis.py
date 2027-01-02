@@ -155,7 +155,7 @@ def test_scan_job_eligibility_agent_flow_exceptions_and_regression(app, api):
     events = []
 
     class N:
-        def emit(self, kind, title, body="", host=None):
+        def emit(self, kind, title, body="", host=None, **kw):
             events.append((kind, title, body))
     cis.notifier = N()
     try:

@@ -158,7 +158,7 @@ def link(db: Database) -> None:
             plans[(px.get("cluster"), int(px["vmid"]))] = p
     from .vmmove import moved_away
     left_behind = moved_away(db)
-    for vm in db.query("SELECT cluster_id, vmid, macs, smbios_uuid FROM proxmox_vms"):
+    for vm in db.query("SELECT cluster_id, vmid, macs, smbios_uuid, host_id, team_id FROM proxmox_vms"):
         if (vm["cluster_id"], vm["vmid"]) in left_behind:       # alte Kopie nach Umzug in eine andere Umgebung
             db.execute("UPDATE proxmox_vms SET host_id = NULL, plan_id = NULL WHERE cluster_id = ? AND vmid = ?",
                        (vm["cluster_id"], vm["vmid"]))
@@ -178,6 +178,9 @@ def link(db: Database) -> None:
                     host_id = cand
         db.execute("UPDATE proxmox_vms SET host_id = ?, plan_id = ? WHERE cluster_id = ? AND vmid = ?",
                    (host_id, plan["id"] if plan else None, vm["cluster_id"], vm["vmid"]))
+        if host_id and not vm["host_id"] and vm["team_id"]:        # jetzt mit Agent: die Maschine übernimmt das Team der VM
+            db.execute("UPDATE hosts SET team_id = ? WHERE id = ? AND team_id IS NULL", (vm["team_id"], host_id))
+            db.execute("UPDATE proxmox_vms SET team_id = NULL WHERE cluster_id = ? AND vmid = ?", (vm["cluster_id"], vm["vmid"]))
 
 
 _lock = threading.Lock()

@@ -29,10 +29,12 @@ KEEP_DAYS = 30
 # Ereignisse
 # --------------------------------------------------------------------------
 
-def record_event(db: Database, kind: str, severity: str, title: str, body: str, host: dict | None) -> None:
-    db.execute("INSERT INTO app_events(ts, kind, severity, title, body, host_id, hostname) VALUES(?, ?, ?, ?, ?, ?, ?)",
+def record_event(db: Database, kind: str, severity: str, title: str, body: str, host: dict | None,
+                 client: bool = False) -> None:
+    db.execute("INSERT INTO app_events(ts, kind, severity, title, body, host_id, hostname, client) "
+               "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                (now(), kind, severity, title[:300], (body or "")[:2000], (host or {}).get("id"),
-                (host or {}).get("hostname")))
+                (host or {}).get("hostname"), 1 if client else 0))
 
 
 def prune(db: Database) -> None:
@@ -47,6 +49,8 @@ def wanted(device: dict, event: dict) -> bool:
     """Passt das Ereignis zu den Push-Einstellungen des Geräts (APNs, Stream)?"""
     if not device["push_enabled"]:
         return False
+    if event.get("client") and not device.get("push_clients", 1):
+        return False
     kinds = json.loads(device.get("events_json") or "[]")
     if kinds and event["kind"] not in kinds:
         return False
@@ -54,7 +58,8 @@ def wanted(device: dict, event: dict) -> bool:
 
 
 def _event_out(e: dict) -> dict:
-    return {k: e[k] for k in ("id", "ts", "kind", "severity", "title", "body", "host_id", "hostname")}
+    return {**{k: e[k] for k in ("id", "ts", "kind", "severity", "title", "body", "host_id", "hostname")},
+            "client": bool(e["client"])}
 
 
 def feed(db: Database, role: str, after: int | None, limit: int = 50) -> dict:
@@ -134,7 +139,7 @@ def describe(db: Database, device: dict, current_token: int | None = None) -> di
             "expires_at": exp["expires_at"] if exp else None,
             "current": bool(current_token) and current_token in (device["token_id"], device["feed_token_id"]),
             "push": {"enabled": bool(device["push_enabled"]), "events": json.loads(device["events_json"] or "[]"),
-                     "min_severity": device["min_severity"], "apns": bool(device["apns_token"]),
+                     "min_severity": device["min_severity"], "clients": bool(device["push_clients"]), "apns": bool(device["apns_token"]),
                      "apns_env": device["apns_env"], "last_push_at": device["last_push_at"],
                      "last_push_error": device["last_push_error"],
                      "local_push_connected": bool(seen) and now() - seen < 90, "local_push_seen": seen or None}}
@@ -159,6 +164,8 @@ def update(db: Database, device: dict, body: dict) -> dict:
         sets["app_version"] = str(body["app_version"] or "")[:40]
     if "push_enabled" in body:
         sets["push_enabled"] = 1 if body["push_enabled"] else 0
+    if "push_clients" in body:
+        sets["push_clients"] = 1 if body["push_clients"] else 0
     if "events" in body:
         events = body["events"] or []
         if not isinstance(events, list) or any(e not in EVENTS for e in events):

@@ -1,7 +1,8 @@
 """Teams: Verantwortliche für Hosts – Empfänger für gezielte Meldungen.
 
 Ein Host gehört einem Team direkt (Host-Seite), über eine Hostgruppe mit Team (z. B. „Reverse-Proxys“ →
-Team Netzwerk) oder über eine Regel der automatischen Zuordnung (teamrules.py, z. B. alle Clients → IT-Support). Meldungen zu einem Host gehen zusätzlich an das Team – oder, je nach Einstellung, nur an das Team.
+Team Netzwerk) oder über eine Regel der automatischen Zuordnung (teamrules.py, z. B. alle Clients → IT-Support). Meldungen zu einem Host gehen
+zusätzlich an das Team – oder, je nach Einstellung, nur an das Team. VMs ohne Agent bekommen ihr Team direkt an der VM.
 
 Empfänger eines Teams:
 - **Mitglieder**: syschecker-Benutzer; ihre E-Mail-Adresse wird beim Versand nachgeschlagen (geänderte Adresse
@@ -140,6 +141,7 @@ def save(db: Database, data: dict, tid: int | None = None) -> int:
 def delete(db: Database, tid: int) -> None:
     db.execute("UPDATE hosts SET team_id = NULL WHERE team_id = ?", (tid,))
     db.execute("UPDATE host_groups SET team_id = NULL WHERE team_id = ?", (tid,))
+    db.execute("UPDATE proxmox_vms SET team_id = NULL WHERE team_id = ?", (tid,))
     db.execute("DELETE FROM team_rules WHERE team_id = ?", (tid,))
     db.execute("DELETE FROM teams WHERE id = ?", (tid,))
 
@@ -174,7 +176,7 @@ def contact_of(own: str | None, team: dict | None) -> tuple[str, bool]:
 
 
 def overview(db: Database) -> tuple[list[dict], list[dict]]:
-    """Teams mit ihren Hosts (``members``, je mit ``via``) und die Hosts ohne Team."""
+    """Teams mit ihren Hosts (``members``, je mit ``via``) und VMs ohne Agent (``vms``), dazu die Hosts ohne Team."""
     tlist = list_teams(db)
     tmap = team_map(db)
     hosts = {h["id"]: h for h in db.list_hosts()}
@@ -182,7 +184,9 @@ def overview(db: Database) -> tuple[list[dict], list[dict]]:
     for hid, t in tmap.items():
         if hid in hosts:
             members.setdefault(t["id"], []).append(dict(hosts[hid], via=t["via"]))
+    agentless = vms_with_team(db)
     for t in tlist:
+        t["vms"] = agentless.get(t["id"], [])
         t["members"] = sorted(members.get(t["id"], []), key=lambda h: h["hostname"].lower())
     without = sorted((h for h in hosts.values() if h["id"] not in tmap), key=lambda h: h["hostname"].lower())
     return tlist, without
@@ -198,6 +202,29 @@ def set_host_owner(db: Database, host_id: str, team: dict | None, contact: str =
 
 def set_group_team(db: Database, gid: int, team: dict | None) -> None:
     db.execute("UPDATE host_groups SET team_id = ? WHERE id = ?", (team["id"] if team else None, gid))
+
+
+def set_vm_team(db: Database, cluster_id: int, vmid: int, team: dict | None) -> None:
+    """Team einer VM ohne Agent. Meldet sich später ein Agent, übernimmt dessen Maschine das Team (vms.link)."""
+    db.execute("UPDATE proxmox_vms SET team_id = ? WHERE cluster_id = ? AND vmid = ? AND template = 0",
+               (team["id"] if team else None, cluster_id, vmid))
+
+
+def vms_with_team(db: Database) -> dict[int, list[dict]]:
+    out: dict[int, list[dict]] = {}
+    for v in db.query("SELECT cluster_id, vmid, name, team_id FROM proxmox_vms WHERE team_id IS NOT NULL AND host_id IS NULL "
+                      "AND template = 0 ORDER BY LOWER(name), vmid"):
+        out.setdefault(v["team_id"], []).append(v)
+    return out
+
+
+def team_for_vm(db: Database, ref: str | None) -> dict | None:
+    """Team einer VM ohne Agent; ref = <cluster_id>/<vmid>. Mit Agent gilt das Team der Maschine."""
+    cid, _, vmid = (ref or "").partition("/")
+    if not (cid.isdigit() and vmid.isdigit()):
+        return None
+    return db.one("SELECT t.* FROM teams t JOIN proxmox_vms v ON v.team_id = t.id WHERE v.cluster_id = ? AND v.vmid = ? "
+                  "AND v.host_id IS NULL", (int(cid), int(vmid)))
 
 
 def team_for_host(db: Database, host_id: str) -> dict | None:

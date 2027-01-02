@@ -118,7 +118,7 @@ def test_check_recorded_and_shown(app, web):
     events = []
 
     class N:
-        def emit(self, kind, title, body="", host=None):
+        def emit(self, kind, title, body="", host=None, **kw):
             events.append((kind, title))
     backuptargets.record_check(db, t, True, "1 Sicherung am Ziel vorhanden und lesbar", N())
     backuptargets.record_check(db, t, False, "Ziel nicht lesbar: 403", N())

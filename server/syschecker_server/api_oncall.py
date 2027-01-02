@@ -45,6 +45,8 @@ class OnCallSettings(BaseModel):
                                                          'team | members | admins | user:<name>')
     repeat: int | None = Field(None, description="Erinnerung alle n Minuten, 0 = aus")
     kinds: list[str] | None = Field(None, description="Ereignisse, die ein Alarm werden; leer = alle kritischen")
+    client_kinds: list[str] | None = Field(None, description="eigene Auswahl für Clients (Notebooks, PCs); null = wie für "
+                                                              "Server, [] = Clients lösen keinen Alarm aus")
     contacts: dict | None = Field(None, description='{"anna": {"ntfy": "https://ntfy.sh/thema"}}')
 
 
@@ -52,7 +54,10 @@ class OnCallSettings(BaseModel):
 def put_oncall(body: OnCallSettings, user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
     """Bereitschaft einrichten (nur angegebene Felder ändern sich)."""
     try:
-        cfg = oncall.save_config(db, body.model_dump(exclude_none=True), user)
+        data = body.model_dump(exclude_none=True)
+        if "client_kinds" in body.model_fields_set:              # null heißt hier „wie für Server“
+            data["client_kinds"] = body.client_kinds
+        cfg = oncall.save_config(db, data, user)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return oncall.public_config(cfg, True)

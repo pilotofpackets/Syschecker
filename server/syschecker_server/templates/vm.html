@@ -181,6 +181,9 @@
     {% if not host and not vm.template %}<div class="info-row"><dt>Serverliste</dt><dd><div class="info-val{{ ' muted' if not vm.adopted }}">{{ 'wird ohne Agent geführt' if vm.adopted else 'nicht übernommen' }}</div>
       <div class="info-hint">Geht sie unerwartet aus, kommt in beiden Fällen eine Meldung.</div></dd>
       {% if can('operator') %}<div class="info-act"><form class="inline" method="post" action="/vms/{{ vm.cluster_id }}/{{ vm.vmid }}/adopt"><input type="hidden" name="on" value="{{ '0' if vm.adopted else '1' }}"><button type="submit" class="small secondary">{{ 'Herausnehmen' if vm.adopted else 'Übernehmen' }}</button></form></div>{% endif %}</div>{% endif %}
+    {% if not host and not vm.template %}<div class="info-row"><dt>Team</dt><dd><div class="info-val{{ ' muted' if not vm_team }}">{{ vm_team.name if vm_team else 'keins' }}</div>
+      <div class="info-hint">{% if teams_ %}Bekommt die Meldungen zu dieser VM: Ausfall, Ping und Sicherung. Kommt später ein Agent dazu, übernimmt die Maschine das Team.{% else %}Noch keine Teams angelegt.{% endif %}</div></dd>
+      {% if teams_ and can('operator') %}<div class="info-act"><button type="button" class="small secondary" data-open="dlg-vmteam">{{ 'Team ändern' if vm_team else 'Team wählen' }}</button></div>{% endif %}</div>{% endif %}
     {% if not vm.template %}<div class="info-row"><dt>Automatischer Start</dt><dd><div class="info-val{{ ' muted' if not vm.auto_start }}">{% if vm.auto_start %}<span class="badge ok">an</span>{% else %}aus{% endif %}</div>
       <div class="info-hint">Geht sie unerwartet aus, startet syschecker sie wieder – einmal je Ausfall und nur mit genug freiem Arbeitsspeicher. Wer sie im Gastsystem herunterfährt, löst das auch aus; über syschecker oder Proxmox ausgeschaltet bleibt sie aus.</div>
       {% if vm.auto_start_at %}<div class="info-hint">zuletzt {{ vm.auto_start_at|dt }}</div>{% endif %}</dd>
@@ -199,6 +202,14 @@
   <div class="fields">
     <label class="field">IPv4-Adresse<input name="ip" value="{{ vm.ip_manual or '' }}" placeholder="leer = automatisch" autocomplete="off">
       <span class="fhint">Leer lassen: syschecker nimmt die Adresse vom QEMU-Guest-Agent bzw. aus dem Container.</span></label>
+  </div>
+{% endcall %}
+{% endif %}
+{% if not host and not vm.template and teams_ and can('operator') %}
+{% call m.drawer('dlg-vmteam', 'Team', vm.name ~ ' (' ~ vm.vmid ~ ')', action='/vms/' ~ vm.cluster_id ~ '/' ~ vm.vmid ~ '/team') %}
+  <div class="fields">
+    <label class="field">Zuständiges Team<select name="team"><option value="">– keins –</option>{% for t in teams_ %}<option value="{{ t.id }}" {{ 'selected' if vm.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+      <span class="fhint">Mitglieder und Kanäle des Teams bekommen die Meldungen zu dieser VM.</span></label>
   </div>
 {% endcall %}
 {% endif %}

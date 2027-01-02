@@ -135,7 +135,7 @@ def device_get(request: Request, ident: dict = Depends(api_user), db: Database =
 @router.patch("/app/device")
 def device_patch(request: Request, body: dict = Body(...), ident: dict = Depends(api_user),
                  db: Database = Depends(get_db)):
-    """Name, App-Version, Push (an/aus, Ereignisarten, Mindest-Schwere) und APNs-Gerätetoken (`apns_token` als Hex,
+    """Name, App-Version, Push (an/aus, Ereignisarten, Mindest-Schwere, `push_clients`: auch Clients) und APNs-Gerätetoken (`apns_token` als Hex,
     leer = abmelden; `apns_env` sandbox|production). Nur mit dem Geräte-Token."""
     dev = _device_token(request, ident, db)
     try:

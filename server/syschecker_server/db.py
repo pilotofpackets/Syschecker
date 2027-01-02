@@ -1551,6 +1551,11 @@ class Database:
         ("proxmox_vms", "adopted", "INTEGER NOT NULL DEFAULT 0"),     # ohne Agent in der Serverliste geführt
         ("proxmox_vms", "down_since", "INTEGER"),                    # lief und ist seitdem aus (vmwatch.py)
         ("proxmox_vms", "down_alert", "INTEGER NOT NULL DEFAULT 0"),  # 1 = unerwartet, gemeldet
+        ("proxmox_vms", "team_id", "INTEGER"),                       # verantwortliches Team, solange kein Agent darauf läuft
+        ("notifications", "vm_ref", "TEXT NOT NULL DEFAULT ''"),      # Meldung zu einer VM: <cluster_id>/<vmid>
+        ("alerts", "vm_ref", "TEXT NOT NULL DEFAULT ''"),
+        ("app_events", "client", "INTEGER NOT NULL DEFAULT 0"),       # 1 = Meldung eines Clients
+        ("devices", "push_clients", "INTEGER NOT NULL DEFAULT 1"),    # 0 = keine Mitteilungen zu Clients
         ("proxmox_vms", "auto_start", "INTEGER NOT NULL DEFAULT 0"),  # 1 = nach unerwartetem Ausfall wieder starten
         ("proxmox_vms", "auto_start_at", "INTEGER"),                 # letzter automatischer Start (auch gescheitert)
         ("proxmox_vms", "auto_start_note", "TEXT NOT NULL DEFAULT ''"),  # Ergebnis bzw. worauf er wartet

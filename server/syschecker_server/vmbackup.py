@@ -91,7 +91,7 @@ def update(db: Database, at: float | None = None) -> list[dict]:
             db.execute("DELETE FROM vm_backup_alerts WHERE cluster_id = ? AND vmid = ?", key)
             exists = db.one("SELECT 1 FROM proxmox_vms WHERE cluster_id = ? AND vmid = ?", key)
             if notifier and exists and not _quiet(db, key):
-                notifier.emit("health_recovered", f"Backup wieder aktuell: {prev['message'].split(':')[0]}", "")
+                notifier.emit("health_recovered", f"Backup wieder aktuell: {prev['message'].split(':')[0]}", "", vm=key)
     return issues
 
 
@@ -107,7 +107,8 @@ def _notify(db: Database, issue: dict) -> None:
     if not notifier or _quiet(db, (issue["cluster_id"], issue["vmid"])):
         return
     notifier.emit("vm_backup", issue["message"], f"/vms/{issue['cluster_id']}/{issue['vmid']}",
-                  {"id": issue["host_id"], "hostname": issue["name"]} if issue.get("host_id") else None)
+                  {"id": issue["host_id"], "hostname": issue["name"]} if issue.get("host_id") else None,
+                  vm=(issue["cluster_id"], issue["vmid"]))
 
 
 def scheduled_task(db: Database):

@@ -68,7 +68,7 @@ def test_notifications_and_api(app, web, api, fake):
     events = []
 
     class N:
-        def emit(self, kind, title, body="", host=None):
+        def emit(self, kind, title, body="", host=None, **kw):
             events.append((kind, title))
     old = pvemon.notifier
     pvemon.notifier = N()

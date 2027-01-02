@@ -5,10 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import groups, teamrules, teams
+from . import groups, teamrules, teams, vms
 from .db import Database
 from .deps import get_db, require_web_user, web_role
-from .permissions import require_host
+from .permissions import allowed_ids, require_host
 from .web import redirect, render
 
 router = APIRouter(include_in_schema=False)
@@ -28,7 +28,8 @@ def teams_page(request: Request, edit: str = "", rule: str = "", user: str = Dep
             count[(t["id"], h["via"])] = count.get((t["id"], h["via"]), 0) + 1
     for r in rules:
         r["used"] = count.get((r["team_id"], f"Regel {r['text']}"), 0)
-    return render(request, "teams.html", rules_=rules, rule_open=rule == "new" or rule.isdigit(),
+    agentless = vms.without_agent(vms.list_vms(db)) if tlist and allowed_ids(db, user) is None else []
+    return render(request, "teams.html", agentless=sorted(agentless, key=lambda v: (v["name"].lower(), v["vmid"])), rules_=rules, rule_open=rule == "new" or rule.isdigit(),
                   rule=next((r for r in rules if str(r["id"]) == rule), None), RULE_ROLES=teamrules.ROLES,
                   RULE_SYSTEMS=teamrules.SYSTEMS,
                   all_tags=sorted({t.strip() for h in db.query("SELECT tags FROM hosts") for t in (h["tags"] or "").split(",")
@@ -57,6 +58,24 @@ async def team_save(request: Request, user: str = Depends(web_role("admin")), db
         return redirect(f"/teams?edit={tid or 'new'}", err=str(e))
     db.audit(user, "team.save", f"{data['name']}: {data['emails']}")
     return redirect("/teams", msg=f"Team „{data['name']}“ gespeichert")
+
+
+@router.post("/teams/vms")
+async def team_vms(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    """Team je VM ohne Agent; nur Änderungen werden gespeichert. Benutzer mit Gruppen dürfen nur ihre Hosts zuordnen."""
+    if allowed_ids(db, user) is not None:
+        raise HTTPException(status_code=403, detail="Diese VM gehört zu keinem Host deiner Gruppen")
+    form = await request.form()
+    by_id = {str(t["id"]): t for t in db.query("SELECT id, name FROM teams")}
+    changed = 0
+    for v in vms.without_agent(vms.list_vms(db)):
+        value = form.get(f"vm_{v['cluster_id']}_{v['vmid']}")
+        if value is None or (value and value not in by_id) or value == str(v["team_id"] or ""):
+            continue                                         # nicht im Formular, Team inzwischen gelöscht, unverändert
+        teams.set_vm_team(db, v["cluster_id"], v["vmid"], by_id.get(value))
+        db.audit(user, "vm.team", f"{v['cluster']}/{v['vmid']} {v['name']}: {by_id[value]['name'] if value else '–'}")
+        changed += 1
+    return redirect("/teams", msg=f"Gespeichert: {changed} geändert")
 
 
 @router.post("/teams/{tid}/delete")

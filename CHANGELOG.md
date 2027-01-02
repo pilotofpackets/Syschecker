@@ -7,6 +7,14 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Team für VMs ohne Agent:** auf der VM-Seite oder für alle auf einmal unter *Teams → VMs zuordnen*. Das Team bekommt die
+  Meldungen zu Ausfall, Ping und Sicherung. Kommt später ein Agent dazu, übernimmt die Maschine das Team.
+- **Bereitschaft: eigene Auswahl für Clients.** Damit ruft z. B. ein Notebook mit voller Platte nachts niemanden mehr.
+  Ohne eigene Auswahl bleibt alles wie bisher.
+- **App:** Mitteilungen zu Clients lassen sich je Gerät abschalten (API: `push_clients`).
+- **Git-Projekte:** Die Übersicht zeigt, wann zuletzt geprüft wurde und wann der nächste Abgleich kommt.
+
 ### Geändert
 - **syschecker aktualisieren** übersichtlicher: Der Knopf steht oben, die Änderungen sind lesbar formatiert, und die Angaben
   zum Updater haben einen eigenen Kasten.

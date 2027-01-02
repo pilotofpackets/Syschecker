@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**856 Routen**, davon 509 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 443 API · 356 Weboberfläche.
+**859 Routen**, davon 512 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 444 API · 358 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -373,6 +373,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots` | web | operator |
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}` | web | admin |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}/rollback` | web | admin |
+| PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/team` | web | operator |
 | GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/trends` | web | viewer |
 | GET | `/api/v1/reports/backup` | web | viewer |
 | GET | `/api/v1/reports/patch` | web | viewer |
@@ -827,6 +828,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/teams/rules/preview` | web | admin |
 | POST | `/teams/rules/{rid}/delete` | web | admin |
 | POST | `/teams/rules/{rid}/move` | web | admin |
+| POST | `/teams/vms` | web | operator |
 | POST | `/teams/{tid}/delete` | web | admin |
 | POST | `/updates/lock` | web | admin |
 | POST | `/updates/os-autoupdate` | web | operator |
@@ -872,6 +874,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/vms/{cluster_id}/{vmid}/rebuild` | web | admin |
 | POST | `/vms/{cluster_id}/{vmid}/restore` | web | operator |
 | POST | `/vms/{cluster_id}/{vmid}/snapshot` | web | operator |
+| POST | `/vms/{cluster_id}/{vmid}/team` | web | operator |
 | GET | `/vms/{cluster_id}/{vmid}/trends.json` | web | viewer |
 | GET | `/vulns` | web | viewer |
 | POST | `/vulns/settings` | web | admin |

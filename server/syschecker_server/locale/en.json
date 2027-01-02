@@ -1,5 +1,6 @@
 {
  "patterns": {
+  "Gespeichert: {0} geändert": "Saved: {0} changed",
   "{0} nur den eigenen Befehl": "{0} only run its own command",
   "Dienstzugang {0} wird entfernt": "Removing service access {0}",
   "#{0} install auf {1}": "#{0} install on {1}",
@@ -1697,6 +1698,19 @@
   "Nur den syschecker-Agent auf diesem Node auf {0} aktualisieren (signiert)? Das System selbst bleibt unverändert.": "Update only the syschecker agent on this node to {0} (signed)? The system itself stays unchanged."
  },
  "strings": {
+  "Auf dieser VM läuft ein Agent – das Team an der Maschine eintragen": "This VM runs an agent – set the team on the machine",
+  "Name oder ID; leer = keins": "Name or ID; empty = none",
+  "Name, App-Version, Push (an/aus, Ereignisarten, Mindest-Schwere, `push_clients`: auch Clients) und APNs-Gerätetoken (`apns_token` als Hex, leer = abmelden; `apns_env` sandbox|production). Nur mit dem Geräte-Token.": "Name, app version, push (on/off, event types, minimum severity, `push_clients`: clients too) and APNs device token (`apns_token` as hex, empty = sign out; `apns_env` sandbox|production). Only with the device token.",
+  "Team der Maschine": "Machine's team",
+  "Team einer VM ohne Agent: bekommt die Meldungen zu Ausfall, Ping und Sicherung. Für VMs mit Agent gilt das Team der Maschine (409).": "Team of a VM without an agent: receives the notifications about outage, ping and backup. For VMs with an agent the machine's team applies (409).",
+  "Team wählen": "Choose team",
+  "Team ändern": "Change team",
+  "Teams mit ihren Hosts (direkt, über eine Gruppe oder eine Regel) und VMs ohne Agent, dazu die Hosts ohne Team.": "Teams with their hosts (directly, via a group or a rule) and VMs without an agent, plus the hosts without a team.",
+  "Unbekannte Ereignisse für Clients: ": "Unknown events for clients: ",
+  "VMs zuordnen": "Assign VMs",
+  "Welches Team die Meldungen zu VMs ohne Agent bekommt": "Which team receives the notifications about VMs without an agent",
+  "eigene Auswahl für Clients (Notebooks, PCs); null = wie für Server, [] = Clients lösen keinen Alarm aus": "separate selection for clients (notebooks, PCs); null = same as for servers, [] = clients do not trigger alerts",
+  "in Kürze": "shortly",
   "Dienstzugänge dieses Hosts mit Abweichungen. `supported` ist leer, wenn der Host sie anbietet, sonst steht dort der Grund; `scripts_allowed` = der Agent darf Skripte installieren (Standard; aus mit `allow_service_scripts = false` in der lokalen agent.conf).": "Service accesses of this host with deviations. `supported` is empty if the host offers them, otherwise it holds the reason; `scripts_allowed` = the agent may install scripts (default; off with `allow_service_scripts = false` in the local agent.conf).",
   "Dienstzugang darf|Dienstzugänge dürfen": "service access may|service accesses may",
   "Dienstzugang nicht dicht": "service access not tight",
@@ -5972,6 +5986,20 @@
   "Je Empfänger eine Anfrage nach deiner Vorlage. Platzhalter: <code>{to}</code> (Nummer bzw. Gruppenname), <code>{text}</code> (Meldung, kurz und ohne Emoji, höchstens 300 Zeichen), <code>{subject}</code>, <code>{key}</code> (das geheime Feld – nie Schlüssel direkt in Adresse oder Inhalt schreiben). In der Adresse und in Formular-Inhalten werden sie URL-kodiert, in JSON passend maskiert. Erfolg: HTTP 2xx und keine Antwort, die mit <code>ERROR</code> beginnt.<br><br><strong>Beispiele</strong> – eigenes Gateway mit JSON: Adresse <code>https://sms.example.org/send</code>, Header <code>Authorization: Bearer {key}</code>, Inhalt <code>{\"to\": \"{to}\", \"text\": \"{text}\", \"truncate\": true}</code> (für Empfängergruppen des Gateways <code>\"group\": \"{to}\"</code>). · Teltonika-Router: Methode GET, Adresse <code>http://192.168.1.1/cgi-bin/sms_send?username=admin&amp;password={key}&amp;number={to}&amp;text={text}</code>. · Formular-Gateway: Inhalt <code>to={to}&amp;message={text}&amp;apikey={key}</code>. Ohne eigene Auswahl gehen nur <strong>kritische</strong> Ereignisse per SMS. Mit „Testnachricht senden“ ausprobieren – Fehlertexte des Gateways stehen im Versandprotokoll.": "One request per recipient, following your template. Placeholders: <code>{to}</code> (number or group name), <code>{text}</code> (the message, short and without emoji, at most 300 characters), <code>{subject}</code>, <code>{key}</code> (the secret field – never write keys directly into the address or body). In the address and in form bodies they are URL-encoded, in JSON escaped as needed. Success: HTTP 2xx and no answer starting with <code>ERROR</code>.<br><br><strong>Examples</strong> – own gateway with JSON: address <code>https://sms.example.org/send</code>, header <code>Authorization: Bearer {key}</code>, body <code>{\"to\": \"{to}\", \"text\": \"{text}\", \"truncate\": true}</code> (for recipient groups of the gateway <code>\"group\": \"{to}\"</code>). · Teltonika router: method GET, address <code>http://192.168.1.1/cgi-bin/sms_send?username=admin&amp;password={key}&amp;number={to}&amp;text={text}</code>. · Form gateway: body <code>to={to}&amp;message={text}&amp;apikey={key}</code>. Without a selection of its own only <strong>critical</strong> events go out by SMS. Try it with “Send test message” – error texts of the gateway are in the delivery log."
  },
  "html": {
+  "(nächster Abgleich {0})": "(next check {0})",
+  ", ohne Clients": ", without clients",
+  "Bekommt die Meldungen zu dieser VM: Ausfall, Ping und Sicherung. Kommt später ein Agent dazu, übernimmt die Maschine das Team.": "Receives the notifications about this VM: outage, ping and backup. If an agent is added later, the machine takes over the team.",
+  "Direkt an der Maschine (Reiter Übersicht → Verantwortlich), für alle Maschinen einer Gruppe ([[0]]Maschinen → Gruppen[[1]]) oder automatisch mit einer Regel, z. B. alle Clients an ein Standard-Team. Gilt mehreres, zählt es in dieser Reihenfolge. VMs ohne Agent ordnest du hier mit „VMs zuordnen“ oder auf der Seite der VM zu; Gruppen und Regeln gelten für sie nicht. Ob Meldungen zusätzlich an alle gehen, stellst du unter [[2]]Benachrichtigungen[[3]] ein.": "Directly on the machine (Overview tab → Ownership), for all machines of a group ([[0]]Machines → Groups[[1]]) or automatically with a rule, e.g. all clients to a default team. If several apply, they count in this order. VMs without an agent are assigned here with “Assign VMs” or on the page of the VM; groups and rules do not apply to them. Whether messages also go to everyone is set under [[2]]Notifications[[3]].",
+  "Mitglieder und Kanäle des Teams bekommen die Meldungen zu dieser VM.": "Members and channels of the team receive the notifications about this VM.",
+  "Noch keine Teams angelegt.": "No teams yet.",
+  "VM {0}, ohne Agent": "VM {0}, without an agent",
+  "VMs mit Agent stehen hier nicht: Für sie gilt das Team der Maschine.": "VMs with an agent are not listed here: the machine's team applies to them.",
+  "VMs zuordnen": "Assign VMs",
+  "Was bei Notebooks und PCs ein Alarm wird. Bei „eigene Auswahl“ ohne Häkchen rufen Clients niemanden.": "What becomes an alert for notebooks and PCs. With “separate selection” and nothing ticked, clients page nobody.",
+  "Zuständiges Team": "Responsible team",
+  "eigene Auswahl": "separate selection",
+  "nächster Abgleich {0}": "next check {0}",
+  "wie bei Servern": "same as for servers",
   "Das ändert sich mit {0}": "What changes with {0}",
   "Kein Changelog-Eintrag.": "No changelog entry.",
   "syschecker startet gerade neu. Die Seite lädt von selbst neu, sobald syschecker wieder erreichbar ist.": "syschecker is restarting. The page reloads by itself as soon as it is back.",

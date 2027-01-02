@@ -194,6 +194,8 @@ Jeder Start steht unter *Jobs*; Meldung und VM-Seite nennen das Ergebnis oder wo
 
 **Ohne Agent in der Serverliste:** VMs, auf die kein Agent darf (Appliances, fremde Systeme), lassen sich übernehmen: *Server → Server aufnehmen → Ohne Agent* oder auf der VM-Seite unter „Zuordnung“. Sie stehen dann mit Status, Laufzeit, IP, Ping und letztem Backup in der Serverliste. An der VM ändert sich nichts; Updates und Sicherheitslücken sieht syschecker nur mit Agent. API: `PUT /api/v1/proxmox/vms/{cluster}/{vmid}/adopted` mit `{"adopted": true}`.
 
+**Team für VMs ohne Agent:** Auf der VM-Seite unter „Zuordnung“ oder für alle auf einmal unter *Maschinen → Teams → VMs zuordnen*. Das Team bekommt die Meldungen zu Ausfall, Ping und Sicherung der VM und lässt sich in der Bereitschaft als „Team der Maschine“ rufen. Gruppen und Regeln gelten nur für Maschinen mit Agent. Meldet sich später ein Agent, übernimmt die Maschine das Team. API: `PUT /api/v1/proxmox/vms/{cluster}/{vmid}/team` mit `{"team": "Netzwerk"}`.
+
 **Meldungen:** neue Probleme und Verschlechterungen (Warnung → kritisch) lösen das Ereignis „Proxmox: Problem“ aus, behobene „Proxmox: Problem behoben“ – beide unter *Benachrichtigungen* wählbar. Beim allerersten Lauf nach dem Einrichten wird nichts gemeldet (der Ist-Zustand steht auf der Seite). Hinweise (Updates verfügbar) werden nur angezeigt. Das Dashboard zeigt die Zahl offener Proxmox-Probleme als Kachel.
 
 **API:** `GET /api/v1/proxmox/health` (Zustand aller Umgebungen), `POST /api/v1/proxmox/health/check` (jetzt prüfen, Operator), `GET`/`PUT /api/v1/proxmox/health/settings` (Grenzwerte, Admin zum Ändern); die Anzahl steht auch in `GET /api/v1/summary` (`proxmox_problems`).

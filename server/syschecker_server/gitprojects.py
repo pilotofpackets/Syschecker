@@ -57,6 +57,16 @@ def _decorate(p: dict) -> dict:
     return p
 
 
+def next_check(p: dict) -> int | None:
+    """Wann der nächste automatische Abgleich fällig ist (None = keiner). Auch fehlgeschlagene Versuche zählen;
+    nach einem kurzen Fehlschlag kommt die Wiederholung früher."""
+    if not p["interval_min"] or p["state"] == "uncloned":
+        return None                               # erst klonen – bis dahin gibt es nichts abzugleichen
+    since = max(p["checked_at"] or 0, p.get("last_job_at") or 0)
+    due = since + p["interval_min"] * 60 if since else 0
+    return int(min(due, p["retry_at"]) if p.get("retry_at") else due)
+
+
 def _job_error(output: str | None) -> str:
     """Letzte aussagekräftige Zeile eines fehlgeschlagenen Jobs (ohne Status-Zeile des Agents)."""
     lines = [x.strip() for x in (output or "").splitlines() if x.strip() and not x.startswith(MARK)]
@@ -66,7 +76,7 @@ def _job_error(output: str | None) -> str:
 def list_projects(db: Database, host_id: str | None = None) -> list[dict]:
     """Projekte mit Stand; ist der letzte Job fehlgeschlagen, steht sein Fehler in last_error (für die Karte)."""
     sql = ("SELECT g.*, h.hostname, s.name AS set_name, j.status AS last_job_status, j.type AS last_job_type, "
-           "j.output AS last_job_output FROM git_projects g JOIN hosts h ON h.id = g.host_id "
+           "j.output AS last_job_output, j.created_at AS last_job_at FROM git_projects g JOIN hosts h ON h.id = g.host_id "
            "LEFT JOIN git_sets s ON s.id = g.set_id LEFT JOIN jobs j ON j.id = g.last_job_id "
            + ("WHERE g.host_id = ? " if host_id else "") + "ORDER BY h.hostname, g.name")
     out = []
@@ -78,6 +88,7 @@ def list_projects(db: Database, host_id: str | None = None) -> list[dict]:
         p["missing"] = not p["status"].get("head") and bool(p.get("clone_url") or "ist kein Git-Repository" in
                                                              p["last_error"] or "fehlt" in p["last_error"])
         p["busy"] = busy_info(db, p)
+        p["next_check_at"] = next_check(p)
         out.append(p)
     return out
 
@@ -678,13 +689,10 @@ def scheduled_task(db: Database):
         for p in db.query("SELECT g.*, h.hostname, j.created_at AS last_job_at FROM git_projects g "
                           "JOIN hosts h ON h.id = g.host_id LEFT JOIN jobs j ON j.id = g.last_job_id "
                           "WHERE g.interval_min > 0"):
-            since = max(p["checked_at"] or 0, p.pop("last_job_at") or 0)    # auch fehlgeschlagene Versuche zählen
-            retry_due = p["retry_at"] and now_ts >= p["retry_at"]          # Wiederholung nach kurzem Fehlschlag
-            if not retry_due and since and now_ts - since < p["interval_min"] * 60:
-                continue
             p = _decorate(p)
-            if p["state"] == "uncloned":
-                continue                          # erst klonen – bis dahin gibt es nichts abzugleichen
+            due = next_check(p)
+            if due is None or now_ts < due:
+                continue
             if not busy(db, p):                   # offline: der Job wartet, kein zweiter wird angelegt
                 start(db, p, "git_status", "automatisch")
     return tick

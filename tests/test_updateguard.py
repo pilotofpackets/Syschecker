@@ -69,7 +69,7 @@ class Events:
     def __init__(self):
         self.items = []
 
-    def emit(self, kind, title, body="", host=None):
+    def emit(self, kind, title, body="", host=None, **kw):
         self.items.append((kind, title, body))
 
 

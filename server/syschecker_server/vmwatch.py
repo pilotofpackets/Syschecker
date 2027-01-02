@@ -122,7 +122,7 @@ def check(db: Database, cluster: dict, client, known: dict, at: int) -> None:
                 if vm["down_alert"] and (vm["auto_start"] or not vm["host_id"]) and notifier:
                     notifier.emit("vm_running", f"{name} läuft wieder",
                                   "Automatisch gestartet von syschecker." if (vm["auto_start_at"] or 0) >= vm["down_since"]
-                                  else "")
+                                  else "", vm=key)
             continue
         if vm["status"] != "stopped" or not old:
             continue                                      # Node nicht erreichbar, angehalten, gerade erst entdeckt
@@ -133,7 +133,7 @@ def check(db: Database, cluster: dict, client, known: dict, at: int) -> None:
         if vm["down_since"] and vm["down_alert"]:
             text, failed = _try_start(db, cluster, client, vm, at)      # wartete noch, z. B. auf Arbeitsspeicher
             if failed and notifier:
-                notifier.emit("vm_stopped", f"{name} ist aus – automatischer Start fehlgeschlagen", text)
+                notifier.emit("vm_stopped", f"{name} ist aus – automatischer Start fehlgeschlagen", text, vm=key)
             continue
         if not vm["down_since"] or vm["down_note"]:
             continue
@@ -153,4 +153,4 @@ def check(db: Database, cluster: dict, client, known: dict, at: int) -> None:
             notifier.emit("vm_stopped", f"{name} läuft unerwartet nicht mehr",
                           "Weder syschecker noch Proxmox haben sie ausgeschaltet. Entweder hat sich das Gastsystem selbst "
                           f"heruntergefahren, oder der VM-Prozess auf {vm['node']} wurde beendet (z. B. Arbeitsspeicher "
-                          "des Nodes voll)." + (f"\n{note}" if note else "") + (f"\n{started}" if started else ""))
+                          "des Nodes voll)." + (f"\n{note}" if note else "") + (f"\n{started}" if started else ""), vm=key)

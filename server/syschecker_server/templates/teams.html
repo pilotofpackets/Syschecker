@@ -5,11 +5,20 @@
 {% block content %}
 {% call m.page_head('Teams & Verantwortliche', 'Wer kümmert sich um welche Maschinen? Ein Team bekommt die Meldungen „seiner“ Maschinen – per E-Mail und/oder in eigene Kanäle (Slack, Microsoft Teams, Webhook).') %}
   {% if can('admin') %}<a class="btn" href="/teams?edit=new">＋ Neues Team</a>{% if teams_ %}<a class="btn secondary" href="/teams?rule=new">＋ Neue Regel</a>{% endif %}{% endif %}
+  {% if agentless and can('operator') %}<button type="button" class="secondary" data-open="dlg-vmteams">VMs zuordnen</button>{% endif %}
 {% endcall %}
 {% call sec.explain('So ordnest du Maschinen zu') %}
-  <p class="m-0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich), für alle Maschinen einer Gruppe (<a class="ref" href="/groups">Maschinen → Gruppen</a>) oder automatisch mit einer Regel, z. B. alle Clients an ein Standard-Team. Gilt mehreres, zählt es in dieser Reihenfolge. Ob Meldungen zusätzlich an alle gehen, stellst du unter <a class="ref" href="/settings/notifications">Benachrichtigungen</a> ein.</p>
+  <p class="m-0">Direkt an der Maschine (Reiter Übersicht → Verantwortlich), für alle Maschinen einer Gruppe (<a class="ref" href="/groups">Maschinen → Gruppen</a>) oder automatisch mit einer Regel, z. B. alle Clients an ein Standard-Team. Gilt mehreres, zählt es in dieser Reihenfolge. VMs ohne Agent ordnest du hier mit „VMs zuordnen“ oder auf der Seite der VM zu; Gruppen und Regeln gelten für sie nicht. Ob Meldungen zusätzlich an alle gehen, stellst du unter <a class="ref" href="/settings/notifications">Benachrichtigungen</a> ein.</p>
 {% endcall %}
 
+{% if agentless and can('operator') %}
+{% call m.drawer('dlg-vmteams', 'VMs zuordnen', 'Welches Team die Meldungen zu VMs ohne Agent bekommt', action='/teams/vms') %}
+  <p class="muted m-0">VMs mit Agent stehen hier nicht: Für sie gilt das Team der Maschine.</p>
+  <div class="fields mt-12">
+    {% for v in agentless %}<label class="field">{{ v.name or v.vmid }} ({{ v.vmid }})<select name="vm_{{ v.cluster_id }}_{{ v.vmid }}"><option value="">– keins –</option>{% for t in teams_ %}<option value="{{ t.id }}" {{ 'selected' if v.team_id == t.id }}>{{ t.name }}</option>{% endfor %}</select></label>{% endfor %}
+  </div>
+{% endcall %}
+{% endif %}
 {% if editing and can('admin') %}
 {% call m.open_panel('dlg-team', ('Team „' ~ team.name ~ '“ bearbeiten') if team else 'Neues Team', 'Wer welche Meldungen bekommt – per E-Mail und in eigenen Kanälen', '/teams') %}
   <form method="post" action="/teams" class="form-sheet">
@@ -116,13 +125,13 @@
   <article class="vt-card team-card">
     <div class="vt-head"><span class="avatar" aria-hidden="true">{{ t.name[:1]|upper }}</span>
       <div style="min-width:0;flex:1"><h2 class="vt-name">{{ t.name }}</h2>{% if t.description %}<div class="vt-sub">{{ t.description }}</div>{% endif %}</div>
-      <span class="badge">{{ (t.members|length)|count('Maschine|Maschinen') }}</span></div>
+      <span class="badge">{{ (t.members|length + t.vms|length)|count('Maschine|Maschinen') }}</span></div>
     <dl class="sched-facts">
       {% if t.contact %}<dt>Ansprechpartner</dt><dd>{{ t.contact }}</dd>{% endif %}
       <dt>Meldungen an</dt><dd>{{ t.recipients|join(', ') or '–' }}{% if t.user_list %}<div class="muted fs-sm">Mitglieder: {{ t.user_list|join(', ') }}</div>{% endif %}</dd>
       {% if t.webhooks %}<dt>Kanäle</dt><dd>{% for h in t.webhooks %}<span class="badge">{{ WEBHOOK_TYPES[h.type] }}</span> {% endfor %}</dd>{% endif %}
     </dl>
-    <div class="chip-wrap">{% for h in t.members %}<a class="hchip" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a>{% else %}<span class="muted fs-13">Noch keine Maschinen zugeordnet.</span>{% endfor %}</div>
+    <div class="chip-wrap">{% for h in t.members %}<a class="hchip" href="/hosts/{{ h.id }}" title="{{ h.via }}">{{ h.hostname }}</a>{% endfor %}{% for v in t.vms %}<a class="hchip" href="/vms/{{ v.cluster_id }}/{{ v.vmid }}" title="VM {{ v.vmid }}, ohne Agent">{{ v.name or v.vmid }}</a>{% endfor %}{% if not t.members and not t.vms %}<span class="muted fs-13">Noch keine Maschinen zugeordnet.</span>{% endif %}</div>
     {% if can('admin') %}<div class="vt-foot"><a class="act quiet" href="/teams?edit={{ t.id }}">{{ m.icon('edit') }}Bearbeiten</a>
       {{ m.delete_action('/teams/' ~ t.id ~ '/delete', 'Team ' ~ t.name ~ ' löschen? Die Zuordnungen werden entfernt.', 'Team löschen') }}</div>{% endif %}
   </article>

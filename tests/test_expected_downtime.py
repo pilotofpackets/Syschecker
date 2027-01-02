@@ -138,7 +138,7 @@ def test_vm_actions_by_syschecker_are_expected(app, web, pve, monkeypatch):
     events = []
 
     class N:
-        def emit(self, kind, title, body="", host=None):
+        def emit(self, kind, title, body="", host=None, **kw):
             events.append(kind)
     p = pinger.Pinger(db)
     p.method, p.notifier = "socket", N()

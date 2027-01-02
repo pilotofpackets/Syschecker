@@ -901,8 +901,9 @@ class Notifier:
 
     # -- Ereignisse erfassen -------------------------------------------------
 
-    def emit(self, kind: str, title: str, body: str = "", host: dict | None = None, severity: str = "") -> bool:
-        """severity: die Stufe dieser Meldung, falls sie von der üblichen der Art abweicht (Platte: Warnung oder
+    def emit(self, kind: str, title: str, body: str = "", host: dict | None = None, severity: str = "",
+             vm: tuple | None = None) -> bool:
+        """vm: (Umgebung, VMID), wenn es um eine VM geht – ohne Agent bekommt ihr Team die Meldung. severity: die Stufe dieser Meldung, falls sie von der üblichen der Art abweicht (Platte: Warnung oder
         kritisch) – sonst die der Art (SEVERITY)."""
         severity = severity if severity in ICON else SEVERITY.get(kind, "info")
         try:                                   # Syslog/SIEM bekommen jedes Ereignis (auch abgeschaltete, Wartung)
@@ -916,33 +917,33 @@ class Notifier:
             from .drift import setup_phase
             if setup_phase(self.db, host.get("id")):
                 return False                                 # neue Maschine wird gerade eingerichtet
+        client, vm_ref = self._is_client(host), f"{vm[0]}/{vm[1]}" if vm else ""
         if not in_maintenance:                               # Bereitschaft: Alarm öffnen oder per Entwarnung schließen
             try:
                 from . import oncall
-                oncall.on_event(self.db, kind, severity, title, body, host)
+                oncall.on_event(self.db, kind, severity, title, body, host, client, vm_ref)
             except Exception:  # noqa: BLE001
                 log.exception("Alarm für die Bereitschaft")
         if not in_maintenance:                               # App: Feed, Push, Stream – unabhängig von den Kanälen
             try:
                 from . import appdevices
-                appdevices.record_event(self.db, kind, severity, title, body, host)
+                appdevices.record_event(self.db, kind, severity, title, body, host, client)
             except Exception:  # noqa: BLE001
                 log.exception("Ereignis für die App")
         cfg = load_config(self.db)
-        client = self._is_client(host)
         if not any(wants(cfg, ch, kind, client) for ch in CHANNELS) and (client or not cfg["events"].get(kind, False)):
             return False
         if in_maintenance:
             return False                                     # Host im Wartungsmodus
         if not any(active(cfg, ch) for ch in CHANNELS) and \
-                not (host and self.db.one("SELECT 1 FROM teams WHERE slack_webhook != '' OR webhooks_json != '[]' "
+                not ((host or vm) and self.db.one("SELECT 1 FROM teams WHERE slack_webhook != '' OR webhooks_json != '[]' "
                                           "LIMIT 1")):
             return False
         self.db.execute(
-            "INSERT INTO notifications(ts, kind, severity, host_id, hostname, title, body, status, attempts) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, 'pending', 0)",
+            "INSERT INTO notifications(ts, kind, severity, host_id, hostname, title, body, vm_ref, status, attempts) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0)",
             (now(), kind, severity, (host or {}).get("id"), (host or {}).get("hostname"),
-             title, body))
+             title, body, vm_ref))
         return True
 
     def _is_client(self, host: dict | None) -> bool:
@@ -1083,7 +1084,8 @@ class Notifier:
         return f"[syschecker] {subject}", "\n".join(lines)
 
     def _targets(self, cfg: dict, item: dict, team: dict | None) -> list[tuple[str, str, object]]:
-        """Ziele einer Meldung: (Schlüssel, Art, Empfänger/Webhook). Team-Ziele bei Hostmeldungen mit Team."""
+        """Ziele einer Meldung: (Schlüssel, Art, Empfänger/Webhook). Team-Ziele bei Meldungen zu
+        Maschinen und VMs mit Team."""
         out = []
         team_targets = []
         kind = item.get("kind")
@@ -1122,9 +1124,10 @@ class Notifier:
             if not items:
                 return 0
             cfg = load_config(self.db)
-            from .teams import team_map
+            from .teams import team_for_vm, team_map
             tmap = team_map(self.db) if any(i.get("host_id") for i in items) else {}
-            targets = {i["id"]: self._targets(cfg, i, tmap.get(i.get("host_id"))) for i in items}
+            targets = {i["id"]: self._targets(cfg, i, tmap.get(i.get("host_id")) or team_for_vm(self.db, i.get("vm_ref")))
+                       for i in items}
             done: dict[int, set] = {i["id"]: set(filter(None, (i.get("done_channels") or "").split(",")))
                                     for i in items}
             errors = []

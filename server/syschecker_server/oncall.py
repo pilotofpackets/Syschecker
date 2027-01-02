@@ -32,12 +32,13 @@ log = logging.getLogger("syschecker.oncall")
 PERIODS = {"week": "wöchentlich", "day": "täglich"}
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 TARGETS = {"oncall": "Bereitschaft (wer gerade Dienst hat)", "backup": "Vertretung (nächste Person im Plan)",
-           "team": "Team des Hosts", "members": "alle im Bereitschaftsplan", "admins": "alle Admins"}
+           "team": "Team der Maschine", "members": "alle im Bereitschaftsplan", "admins": "alle Admins"}
 STATUSES = {"open": "offen", "acked": "bestätigt", "resolved": "erledigt"}
 MAX_STEPS = 5
 DEFAULTS = {
     "enabled": False,
     "kinds": [],                       # leer = alle kritischen Ereignisse
+    "client_kinds": None,              # Auswahl für Clients: None = wie für Server, [] = keine
     "members": [],                     # Rotation in dieser Reihenfolge
     "period": "week",
     "handover_day": 0,                 # Montag
@@ -73,9 +74,17 @@ def alert_kinds(cfg: dict) -> set[str]:
     return set(cfg.get("kinds") or [k for k, s in SEVERITY.items() if s == "critical"])
 
 
+def client_alert_kinds(cfg: dict) -> set[str]:
+    """Welche Meldungen von Clients ein Alarm werden. Was es nur einmal gibt (notify.CLIENT_EVENTS), folgt der
+    Auswahl für Server."""
+    from .notify import CLIENT_EVENTS
+    own = cfg.get("client_kinds")
+    return alert_kinds(cfg) if own is None else {k for k in alert_kinds(cfg) if k not in CLIENT_EVENTS} | set(own)
+
+
 def save_config(db: Database, body: dict, actor: str) -> dict:
     """Prüft und speichert. body wie DEFAULTS; fehlende Felder bleiben."""
-    from .notify import SEVERITY
+    from .notify import CLIENT_EVENTS, SEVERITY
     cfg = config(db)
     users = {u["username"]: u for u in db.query("SELECT username, disabled FROM users")}
     if "enabled" in body:
@@ -145,6 +154,12 @@ def save_config(db: Database, body: dict, actor: str) -> dict:
         if unknown:
             raise ValueError("Unbekannte Ereignisse: " + ", ".join(unknown))
         cfg["kinds"] = kinds
+    if "client_kinds" in body:
+        chosen = body["client_kinds"]
+        unknown = [str(k) for k in chosen or [] if k not in CLIENT_EVENTS]
+        if unknown:
+            raise ValueError("Unbekannte Ereignisse für Clients: " + ", ".join(unknown))
+        cfg["client_kinds"] = None if chosen is None else [str(k) for k in chosen]
     if "contacts" in body:
         contacts = {}
         for user, c in (body.get("contacts") or {}).items():
@@ -288,7 +303,8 @@ def _log(db: Database, alert_id: int, action: str, who_: str = "", detail: str =
                (alert_id, now(), action, who_, detail[:1000]))
 
 
-def on_event(db: Database, kind: str, severity: str, title: str, body: str, host: dict | None) -> int | None:
+def on_event(db: Database, kind: str, severity: str, title: str, body: str, host: dict | None,
+             client: bool = False, vm_ref: str = "") -> int | None:
     """Aus Notifier.emit: Alarm öffnen bzw. mitzählen oder per Entwarnung schließen. Liefert die Alarm-ID."""
     cfg = config(db)
     if not cfg["enabled"]:
@@ -305,9 +321,10 @@ def on_event(db: Database, kind: str, severity: str, title: str, body: str, host
             if a["title"].startswith(vm):
                 resolve(db, a["id"], "", auto=f"Entwarnung: {title}")
         return None
-    if kind not in alert_kinds(cfg):
+    if kind not in (client_alert_kinds(cfg) if client else alert_kinds(cfg)):
         return None
-    if not cfg.get("kinds") and severity != "critical":   # Voreinstellung „alle kritischen“: eine Platten-Warnung
+    chosen = cfg.get("client_kinds") if client and cfg.get("client_kinds") is not None else cfg.get("kinds")
+    if not chosen and severity != "critical":   # Voreinstellung „alle kritischen“: eine Platten-Warnung
         return None                                       # (Art sonst kritisch) weckt niemanden
     key = _key(kind, host, title)
     row = db.one("SELECT id FROM alerts WHERE dedup_key = ? AND status != 'resolved'", (key,))
@@ -318,9 +335,9 @@ def on_event(db: Database, kind: str, severity: str, title: str, body: str, host
         return row["id"]
     cur = db.execute(
         "INSERT INTO alerts(dedup_key, kind, severity, host_id, hostname, title, body, status, opened_at, last_at, "
-        "count, level, next_at, paged) VALUES(?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, 1, 0, ?, '[]')",
+        "count, level, next_at, paged, vm_ref) VALUES(?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, 1, 0, ?, '[]', ?)",
         (key, kind, severity, (host or {}).get("id"), (host or {}).get("hostname"), title[:300], (body or "")[:2000],
-         ts, ts, ts))
+         ts, ts, ts, vm_ref))
     _log(db, cur.lastrowid, "opened", "", title)
     return cur.lastrowid
 
@@ -405,9 +422,9 @@ def targets(db: Database, cfg: dict, to: str, alert: dict, at: float | None = No
             to = "admins"
     if to == "members":
         users = list(cfg["members"])
-    if to == "team" and alert.get("host_id"):
-        from .teams import team_for_host
-        team = team_for_host(db, alert["host_id"])
+    if to == "team":
+        from .teams import team_for_host, team_for_vm
+        team = team_for_host(db, alert["host_id"]) if alert.get("host_id") else team_for_vm(db, alert.get("vm_ref"))
         users = [u for u in str((team or {}).get("member_users") or "").split(",") if u]
     if to == "admins":
         users = [u["username"] for u in db.query("SELECT username FROM users WHERE role = 'admin' AND disabled = 0")]

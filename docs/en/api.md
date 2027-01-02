@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**475 endpoints.**
+**476 endpoints.**
 
 ## Agents and setup
 
@@ -31,7 +31,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/account/devices/{device_id}` | signed in | Account Device Revoke |
 | GET | `/api/v1/account/pairing` | signed in | Content of the QR code for pairing the app (address, fingerprint of the internal CA). |
 | GET | `/api/v1/app/device` | signed in (feed token too) | Your own device with push settings (also with the feed token). |
-| PATCH | `/api/v1/app/device` | signed in | Name, app version, push (on/off, event types, minimum severity) and APNs device token (`apns_token` as hex, empty = sign out; `apns_env` sandbox/production). Only with the device token. |
+| PATCH | `/api/v1/app/device` | signed in | Name, app version, push (on/off, event types, minimum severity, `push_clients`: clients too) and APNs device token (`apns_token` as hex, empty = sign out; `apns_env` sandbox/production). Only with the device token. |
 | GET | `/api/v1/app/events` | signed in | Event types for the push settings of the app (label, severity, default). |
 | GET | `/api/v1/app/feed` | signed in (feed token too) | Events for the app (ascending). `after` = `last_id` of the previous call; without: the last `limit`. Account events only for admins. Also with the feed token. |
 | GET | `/api/v1/app/info` | public | Without sign-in: name, version, sign-in methods and push options of the server as well as the fingerprint of the internal CA (for pairing the app). |
@@ -203,7 +203,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | DELETE | `/api/v1/groups/{gid}/maintenance` | operator | Group Maintenance Stop |
 | POST | `/api/v1/groups/{gid}/maintenance` | operator | Maintenance mode for all hosts of the group that the user may control. |
 | PUT | `/api/v1/groups/{gid}/team` | admin | Responsible team of the group (applies to all hosts of the group without their own team). |
-| GET | `/api/v1/teams` | viewer | Teams with their hosts (directly, via a group or a rule) and the hosts without a team. |
+| GET | `/api/v1/teams` | viewer | Teams with their hosts (directly, via a group or a rule) and VMs without an agent, plus the hosts without a team. |
 | POST | `/api/v1/teams` | admin | Create a team: members (syschecker users), additional email addresses and webhooks (Slack, Microsoft Teams, JSON). recipients in the response = actual email recipients. |
 | DELETE | `/api/v1/teams/{tid}` | admin | Delete a team; hosts and groups lose the assignment. |
 | GET | `/api/v1/teams/{tid}` | viewer | Team by ID or name. |
@@ -335,6 +335,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots` | operator | Snapshot Create |
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}` | admin | Snapshot Delete |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}/rollback` | admin | Roll a VM back to a snapshot – everything changed afterwards is lost. |
+| PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/team` | operator | Team of a VM without an agent: receives the notifications about outage, ping and backup. For VMs with an agent the machine's team applies (409). |
 | GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/trends` | viewer | Trends of a VM. With agent: the host's values (like ``/hosts/{id}/trends``); foreign VM without agent: CPU and memory from Proxmox, for containers also the disk, plus the response time. |
 | GET | `/api/v1/vm-templates` | viewer | List Vm templates |
 | GET | `/api/v1/vms` | viewer | List Vm Orders |

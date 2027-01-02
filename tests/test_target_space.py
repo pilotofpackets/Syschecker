@@ -12,7 +12,7 @@ class Notes:
     def __init__(self):
         self.sent = []
 
-    def emit(self, kind, title, body="", host=None):
+    def emit(self, kind, title, body="", host=None, **kw):
         self.sent.append((kind, title, body))
         return True
 

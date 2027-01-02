@@ -123,7 +123,7 @@
     <tr><td>{{ d.name }}<div class="sub">{{ d.platform }}{% if d.model %} · {{ d.model }}{% endif %}</div></td>
       <td>{{ d.app_version or '–' }}</td>
       <td>{{ d.last_seen|dt }}<div class="sub">{{ d.last_ip }}</div></td>
-      <td>{% if not d.push.enabled %}<span class="muted">aus</span>{% else %}{% if d.push.apns %}<span class="badge ok">Push</span> {% endif %}{% if d.push.local_push_connected %}<span class="badge ok">WLAN live</span> {% endif %}<span class="muted">ab {{ {'info': 'Info', 'warning': 'Warnung', 'critical': 'kritisch'}[d.push.min_severity] }}</span>{% endif %}</td>
+      <td>{% if not d.push.enabled %}<span class="muted">aus</span>{% else %}{% if d.push.apns %}<span class="badge ok">Push</span> {% endif %}{% if d.push.local_push_connected %}<span class="badge ok">WLAN live</span> {% endif %}<span class="muted">ab {{ {'info': 'Info', 'warning': 'Warnung', 'critical': 'kritisch'}[d.push.min_severity] }}{% if not d.push.clients %}, ohne Clients{% endif %}</span>{% endif %}</td>
       <td><form class="inline" method="post" action="/account/devices/{{ d.id }}/revoke" data-confirm="Gerät {{ d.name }} abmelden? Die App muss sich danach neu anmelden."><button class="small danger" type="submit">abmelden</button></form></td></tr>
     {% else %}<tr><td colspan="5" class="muted">Noch kein Gerät gekoppelt.</td></tr>{% endfor %}
   </table>

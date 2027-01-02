@@ -8,7 +8,7 @@ import time
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import catalog, proxmox, restore, safety, vmmove, vms
+from . import catalog, proxmox, restore, safety, teams, vmmove, vms
 from .db import Database
 from .deps import get_db, require_web_user, web_role
 from .provisioning import base_url, ca_pem
@@ -240,6 +240,22 @@ def vm_auto_start(cluster_id: int, vmid: int, on: str = Form(""), user: str = De
     return redirect(f"/vms/{cluster_id}/{vmid}", msg="Gespeichert")
 
 
+@router.post("/vms/{cluster_id}/{vmid}/team")
+def vm_team(cluster_id: int, vmid: int, team: str = Form(""), user: str = Depends(web_role("operator")),
+            db: Database = Depends(get_db)):
+    """Team einer VM ohne Agent (leer = keins)."""
+    vm = vms.get_vm(db, cluster_id, vmid)
+    if not vm or vm["template"] or vm["host_id"]:
+        raise HTTPException(status_code=404)
+    _require_vm(db, user, cluster_id, vmid)
+    t = teams.get_team(db, team) if team else None
+    if team and not t:
+        return redirect(f"/vms/{cluster_id}/{vmid}", err="Team gibt es nicht")
+    teams.set_vm_team(db, cluster_id, vmid, t)
+    db.audit(user, "vm.team", f"{vm['cluster']}/{vmid} {vm['name']}: {t['name'] if t else '–'}")
+    return redirect(f"/vms/{cluster_id}/{vmid}", msg="Gespeichert")
+
+
 @router.post("/servers/agentless")
 async def servers_agentless(request: Request, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
     """Auswahl, welche VMs ohne Agent in der Serverliste stehen."""
@@ -291,7 +307,8 @@ def vm_page(request: Request, cluster_id: int, vmid: int, user: str = Depends(re
               for c in proxmox.list_clusters(db) if c["id"] != cluster_id and proxmox.configured(c)]
     from . import snapaudit
     snap_flags = {f["name"]: f for f in snapaudit.check(db, vm)} if not vm["template"] else {}
-    return render(request, "vm.html", vm=vm, host=host, plan_row=plan, ACTIONS=vms.ACTIONS, guest=guest,
+    return render(request, "vm.html", vm=vm, host=host, teams_=db.query("SELECT id, name FROM teams ORDER BY LOWER(name)"),
+                  vm_team=teams.team_for_vm(db, f"{cluster_id}/{vmid}"), plan_row=plan, ACTIONS=vms.ACTIONS, guest=guest,
                   snap_flags=snap_flags,
                   safety=safety.config(db), SNAP_PREFIX=safety.SNAP_PREFIX,
                   snap_rules=snapaudit.rules(db, vm), move_nodes=nodes,

@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**475 Endpunkte.**
+**476 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -31,7 +31,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | DELETE | `/api/v1/account/devices/{device_id}` | angemeldet | Account Device Revoke |
 | GET | `/api/v1/account/pairing` | angemeldet | Inhalt des QR-Codes zum Koppeln der App (Adresse, Fingerabdruck der internen CA). |
 | GET | `/api/v1/app/device` | angemeldet (auch Feed-Token) | Das eigene Gerät mit Push-Einstellungen (auch mit dem Feed-Token). |
-| PATCH | `/api/v1/app/device` | angemeldet | Name, App-Version, Push (an/aus, Ereignisarten, Mindest-Schwere) und APNs-Gerätetoken (`apns_token` als Hex, leer = abmelden; `apns_env` sandbox/production). Nur mit dem Geräte-Token. |
+| PATCH | `/api/v1/app/device` | angemeldet | Name, App-Version, Push (an/aus, Ereignisarten, Mindest-Schwere, `push_clients`: auch Clients) und APNs-Gerätetoken (`apns_token` als Hex, leer = abmelden; `apns_env` sandbox/production). Nur mit dem Geräte-Token. |
 | GET | `/api/v1/app/events` | angemeldet | Ereignisarten für die Push-Einstellungen der App (Bezeichnung, Schwere, Voreinstellung). |
 | GET | `/api/v1/app/feed` | angemeldet (auch Feed-Token) | Ereignisse für die App (aufsteigend). `after` = `last_id` des vorigen Aufrufs; ohne: die letzten `limit`. Kontoereignisse nur für Admins. Auch mit dem Feed-Token. |
 | GET | `/api/v1/app/info` | öffentlich | Ohne Anmeldung: Name, Version, Anmeldewege und Push-Möglichkeiten des Servers sowie der Fingerabdruck der internen CA (für das Koppeln der App). |
@@ -203,7 +203,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | DELETE | `/api/v1/groups/{gid}/maintenance` | operator | Group Maintenance Stop |
 | POST | `/api/v1/groups/{gid}/maintenance` | operator | Wartungsmodus für alle Hosts der Gruppe, die der Benutzer steuern darf. |
 | PUT | `/api/v1/groups/{gid}/team` | admin | Verantwortliches Team der Gruppe (gilt für alle Hosts der Gruppe ohne eigenes Team). |
-| GET | `/api/v1/teams` | viewer | Teams mit ihren Hosts (direkt, über eine Gruppe oder eine Regel) und die Hosts ohne Team. |
+| GET | `/api/v1/teams` | viewer | Teams mit ihren Hosts (direkt, über eine Gruppe oder eine Regel) und VMs ohne Agent, dazu die Hosts ohne Team. |
 | POST | `/api/v1/teams` | admin | Team anlegen: Mitglieder (syschecker-Benutzer), weitere E-Mail-Adressen und Webhooks (Slack, Microsoft Teams, JSON). recipients in der Antwort = tatsächliche E-Mail-Empfänger. |
 | DELETE | `/api/v1/teams/{tid}` | admin | Team löschen; Hosts und Gruppen verlieren die Zuordnung. |
 | GET | `/api/v1/teams/{tid}` | viewer | Team per ID oder Name. |
@@ -335,6 +335,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots` | operator | Snapshot Create |
 | DELETE | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}` | admin | Snapshot Delete |
 | POST | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/snapshots/{name}/rollback` | admin | VM auf einen Snapshot zurücksetzen – alles danach Geänderte geht verloren. |
+| PUT | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/team` | operator | Team einer VM ohne Agent: bekommt die Meldungen zu Ausfall, Ping und Sicherung. Für VMs mit Agent gilt das Team der Maschine (409). |
 | GET | `/api/v1/proxmox/vms/{cluster_id}/{vmid}/trends` | viewer | Verlauf einer VM. Mit Agent: die Werte des Hosts (wie ``/hosts/{id}/trends``); fremde VM ohne Agent: CPU und Arbeitsspeicher aus Proxmox, bei Containern auch die Platte, dazu die Antwortzeit. |
 | GET | `/api/v1/vm-templates` | viewer | List Vm Templates |
 | GET | `/api/v1/vms` | viewer | List Vm Orders |

@@ -332,6 +332,11 @@ node was down, Proxmox starts the VMs itself when *Start at boot* is set there.
 status, uptime, IP, ping and last backup. Nothing changes on the VM; syschecker only sees updates and vulnerabilities with
 an agent. API: `PUT /api/v1/proxmox/vms/{cluster}/{vmid}/adopted` with `{"adopted": true}`.
 
+**Team for VMs without an agent:** on the VM page under "Assignment", or for all at once under *Machines → Teams → Assign
+VMs*. The team receives the notifications about outage, ping and backup of the VM and can be paged on call as the
+"machine's team". Groups and rules only apply to machines with an agent. If an agent registers later, the machine takes
+over the team. API: `PUT /api/v1/proxmox/vms/{cluster}/{vmid}/team` with `{"team": "Network"}`.
+
 **Notifications:** new problems and deteriorations (warning → critical) trigger the event "Proxmox: problem", resolved
 ones "Proxmox: problem resolved" – both selectable under *Notifications*. The very first run after setup reports
 nothing (the current state is on the page). Notes (updates available) are only displayed. The dashboard shows the

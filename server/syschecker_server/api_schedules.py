@@ -602,6 +602,7 @@ def _team_out(t: dict, admin: bool) -> dict:
            "created_at": t["created_at"]}
     if "members" in t:
         out["hosts"] = [{"id": h["id"], "hostname": h["hostname"], "via": h["via"]} for h in t["members"]]
+        out["vms"] = [{"cluster_id": v["cluster_id"], "vmid": v["vmid"], "name": v["name"]} for v in t["vms"]]
     return out
 
 
@@ -611,7 +612,7 @@ def _is_admin(request: Request) -> bool:
 
 @router.get("/teams", tags=["teams"], dependencies=[viewer])
 def teams_list(request: Request, db: Database = Depends(get_db)):
-    """Teams mit ihren Hosts (direkt, über eine Gruppe oder eine Regel) und die Hosts ohne Team."""
+    """Teams mit ihren Hosts (direkt, über eine Gruppe oder eine Regel) und VMs ohne Agent, dazu die Hosts ohne Team."""
     tlist, without = teams.overview(db)
     admin = _is_admin(request)
     return {"teams": [_team_out(t, admin) for t in tlist], "hosts_without_team": _host_refs(without),

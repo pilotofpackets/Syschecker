@@ -68,8 +68,10 @@
       <td>{{ 'kein Branch' if st.branch == 'HEAD' else st.branch or '–' }}</td>
       <td>{% if st.head %}<span class="mono">{{ st.head.sha[:8] }}</span> {{ st.head.subject[:60] }}<div class="sub">{{ st.head.time|dt }}</div>{% else %}–{% endif %}</td>
       <td>{% if p.busy %}<a href="/jobs/{{ p.busy.job_id }}" class="badge info git-busy" title="Job #{{ p.busy.job_id }} – Protokoll ansehen">{{ p.busy.label }}</a>{% elif p.state == 'current' %}<span class="badge ok">aktuell</span>{% elif p.state == 'behind' %}<span class="badge warn">{{ st.behind }} neu</span>{% elif p.state == 'dirty' %}<span class="badge warn">lokal geändert</span>{% elif p.state == 'ahead' %}<span class="badge warn">voraus</span>{% elif p.state == 'detached' %}<span class="badge" title="Ein einzelner Commit oder ein Tag ist ausgecheckt – ob es Neues gibt, ist so nicht feststellbar">fester Stand</span>{% elif p.state == 'uncloned' %}<span class="badge warn">nicht geklont</span>{% elif p.state == 'error' %}<span class="badge crit" title="{{ st.fetch_error }}">Fehler</span>{% else %}<span class="muted">–</span>{% endif %}
-        {% if p.last_pull_at and not p.last_pull_ok %} <span class="badge crit">Pull fehlgeschlagen</span>{% endif %}</td>
-      <td>{{ GIT_INTERVALS[p.interval_min] }}{% if p.interval_min %}<div class="sub">{{ GIT_ACTIONS[p.action] }}</div>{% endif %}</td>
+        {% if p.last_pull_at and not p.last_pull_ok %} <span class="badge crit">Pull fehlgeschlagen</span>{% endif %}
+        {% if p.checked_at %}<div class="sub" title="{{ p.checked_at|dt }}">geprüft {{ p.checked_at|ago }}</div>{% endif %}</td>
+      <td>{{ GIT_INTERVALS[p.interval_min] }}{% if p.interval_min %}<div class="sub">{{ GIT_ACTIONS[p.action] }}</div>{% endif %}
+        {% if p.next_check_at is not none and not p.busy %}<div class="sub">nächster Abgleich {{ p.next_check_at|dt if p.next_check_at > checked + 60 else 'in Kürze' }}</div>{% endif %}</td>
       <td class="nowrap">{% if can('operator') %}
         <form class="inline" method="post" action="/git/{{ p.id }}/check"><input type="hidden" name="back" value="/git"><button class="small secondary" type="submit"{% if p.busy %} disabled title="Läuft gerade: Job #{{ p.busy.job_id }}"{% endif %}>Abgleichen</button></form>
         {% if p.state == 'behind' and not p.busy %}<form class="inline" method="post" action="/git/{{ p.id }}/pull" data-confirm="{{ p.name }} auf {{ p.hostname }} aktualisieren?"><input type="hidden" name="back" value="/git"><button class="small" type="submit">Aktualisieren</button></form>{% endif %}

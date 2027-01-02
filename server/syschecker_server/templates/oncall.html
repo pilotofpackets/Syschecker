@@ -142,6 +142,10 @@
       <div class="lbl">Ereignisse</div>
       <div class="ctl">{{ m.chips('kinds', critical_events, selected_kinds) }}
         <div class="help">Kritische Ereignisse. Host im Wartungsmodus oder gerade im Aufbau: kein Alarm. Host wieder online, Container oder Zustand wieder in Ordnung: der Alarm schließt sich selbst.</div></div>
+      <label class="lbl" for="oc_clients">Clients</label>
+      <div class="ctl"><select id="oc_clients" name="client_mode" onchange="document.getElementById('oc_client_kinds').hidden = this.value !== 'own'"><option value="">wie bei Servern</option><option value="own" {{ 'selected' if selected_client_kinds is not none }}>eigene Auswahl</option></select>
+        <div id="oc_client_kinds" class="mt-10"{{ ' hidden' if selected_client_kinds is none }}>{{ m.chips('client_kinds', client_events_, selected_client_kinds if selected_client_kinds is not none else selected_kinds) }}</div>
+        <div class="help">Was bei Notebooks und PCs ein Alarm wird. Bei „eigene Auswahl“ ohne Häkchen rufen Clients niemanden.</div></div>
     </div>
     <div class="form-actions"><button type="button" class="secondary" data-close>Abbrechen</button><button type="submit">Speichern</button></div>
   </form>
