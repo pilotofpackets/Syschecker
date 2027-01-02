@@ -7,6 +7,11 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.17.4] – 2027-01-02
+
+Linux-Agent 0.11.39. **Nach dem Update:** auf den Linux-Servern *Nur den Agent aktualisieren*, auch auf den Proxmox-Nodes.
+Danach Sicherungsziele mit Borg einmal auf den Nodes neu einrichten.
+
 ### Neu
 - **VMs automatisch wieder starten:** Geht eine VM unerwartet aus, startet syschecker sie wieder – nur für VMs, bei denen
   es eingeschaltet ist (*Virtuelle Maschinen → Automatischer Start* oder auf der VM-Seite). Einmal je Ausfall, frühestens
