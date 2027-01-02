@@ -52,23 +52,23 @@ syschecker hat es installiert.
 
 ## Das Skript
 
-Normalerweise installiert der Agent kein Skript. Er prüft nur, ob es da ist, root gehört und weder Skript noch ein
-Ordner darüber für andere beschreibbar ist. Sonst legt er den Zugang nicht an. Fehlt das Skript, zeigt syschecker den
-Befehl, der es einmal als root ablegt. Danach *Neu prüfen*.
+Steht das Skript im Formular oder in der Vorlage, legt syschecker es beim Anwenden selbst ab: `root:root 0755`, geprüft
+mit SHA-256. Inhalt und Unterschiede siehst du vorher in der Vorschau. Eine fremde oder von Hand geänderte Datei ersetzt
+der Agent nur nach deiner Bestätigung dort.
 
-Soll der Agent Skripte selbst installieren, muss das **auf dem Host** freigegeben werden. Der Server kann es nicht
-einschalten:
+Ohne Inhalt prüft der Agent nur, ob das Skript da ist. Fehlt es, kannst du den Inhalt nachtragen oder den angezeigten
+Befehl einmal als root ausführen. In jedem Fall gilt: Weder das Skript noch ein Ordner darüber darf für andere
+beschreibbar sein, sonst legt der Agent den Zugang nicht an.
+
+> **Achtung:** Das entspricht root auf dem Host, wie Benutzer mit sudo. Wer den syschecker-Server oder ein Admin-Konto
+> übernimmt, kann so eigenen Code als root ausführen. Auf Proxmox-Nodes geht es nie.
+
+Auf einzelnen Hosts abschalten, danach `systemctl restart syschecker-agent`. Der Server kann das nicht aufheben:
 
 ```ini
 # /etc/syschecker/agent.conf
-allow_service_scripts = true
+allow_service_scripts = false
 ```
-
-Danach `systemctl restart syschecker-agent`. Der Agent prüft die SHA-256, schreibt das Skript mit `root:root 0755` und
-ersetzt eine fremde Datei nur nach Bestätigung in der Vorschau.
-
-> **Achtung:** Mit `allow_service_scripts = true` kann jeder, der den syschecker-Server oder ein Admin-Konto übernimmt,
-> auf diesem Host eigenen Code als root ausführen. Ohne die Zeile geht das über Dienstzugänge nicht.
 
 Mit *Als root ausführen* darf das andere System alles, was das Skript zulässt. Reicht das Skript `$1` ungeprüft an
 Programme weiter, ist das eine Lücke. Deshalb nur feste Werte annehmen:

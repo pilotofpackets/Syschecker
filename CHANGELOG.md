@@ -16,9 +16,9 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 - **Dienstzugang:** ein eingeschränktes Linux-Konto, mit dem sich ein anderes System per SSH anmeldet und genau einen
   festgelegten Befehl ausführen darf, auf Wunsch als root. Am Host unter *Konten*, in Profilen und Bauplänen und über die
   API; nur Admins. Vor dem Anwenden zeigt eine Vorschau Konto, Schlüsselzeile, sudo-Regel und Skript. Andere Systeme
-  können die Angaben als Vorlage liefern. Skripte installiert der Agent nur, wenn `allow_service_scripts = true` auf dem
-  Host selbst steht. Abweichungen erscheinen am Host und im Grundcheck. Braucht den Linux-Agent 0.11.39, nie auf
-  Proxmox-Nodes. Anleitung: [dienstzugang.md](docs/dienstzugang.md).
+  können die Angaben als Vorlage liefern. Das Skript legt syschecker selbst ab; `allow_service_scripts = false` in der
+  agent.conf schaltet das auf einem Host ab. Abweichungen erscheinen am Host und im Grundcheck. Braucht den Linux-Agent
+  0.11.39, nie auf Proxmox-Nodes. Anleitung: [dienstzugang.md](docs/dienstzugang.md).
 - **Inventar: Händler** – wo ein Gerät gekauft wurde, im Fenster *Inventardaten*, in Liste, Suche, CSV-Export und -Import
   und über die API (`supplier`). Schon eingetragene Händler werden vorgeschlagen. Das Anschaffungsdatum steht jetzt auch
   in der Liste.

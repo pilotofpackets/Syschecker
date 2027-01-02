@@ -51,22 +51,23 @@ and syschecker installed it.
 
 ## The script
 
-Normally the agent installs no script. It only checks that the script exists, belongs to root and that neither the
-script nor a folder above it is writable for others. Otherwise it does not create the access. If the script is missing,
-syschecker shows the command that installs it once as root. Then choose *Check again*.
+If the script is in the form or in the template, syschecker places it on the host itself when you apply: `root:root
+0755`, checked with its SHA-256. You see the contents and the differences in the preview first. The agent only replaces a
+foreign file, or one changed by hand, after you confirm that there.
 
-If the agent should install scripts itself, this has to be allowed **on the host**. The server cannot switch it on:
+Without contents the agent only checks that the script exists. If it is missing, add the contents or run the command
+shown once as root. In every case neither the script nor a folder above it may be writable for others, otherwise the
+agent does not create the access.
+
+> **Warning:** this amounts to root on the host, like users with sudo. Anyone who takes over the syschecker server or an
+> admin account can run their own code as root this way. It never works on Proxmox nodes.
+
+Switch it off on individual hosts, then run `systemctl restart syschecker-agent`. The server cannot override this:
 
 ```ini
 # /etc/syschecker/agent.conf
-allow_service_scripts = true
+allow_service_scripts = false
 ```
-
-Then run `systemctl restart syschecker-agent`. The agent checks the SHA-256, writes the script with `root:root 0755` and
-only replaces a foreign file after confirmation in the preview.
-
-> **Warning:** with `allow_service_scripts = true`, anyone who takes over the syschecker server or an admin account can
-> run their own code as root on this host. Without the line, service access does not allow that.
 
 With *Run as root*, the other system may do everything the script permits. A script that hands `$1` to other programs
 unchecked is a hole. So only accept fixed values:

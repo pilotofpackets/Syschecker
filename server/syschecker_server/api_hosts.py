@@ -493,7 +493,8 @@ def _access(call, *args, **kw):
 @router.get("/hosts/{host_id}/service-access", tags=["hosts"], dependencies=[viewer])
 def service_access_list(host_id: str, db: Database = Depends(get_db)):
     """Dienstzugänge dieses Hosts mit Abweichungen. `supported` ist leer, wenn der Host sie anbietet, sonst steht dort
-    der Grund; `scripts_allowed` = die lokale agent.conf erlaubt das Installieren von Skripten."""
+    der Grund; `scripts_allowed` = der Agent darf Skripte installieren (Standard; aus mit
+    `allow_service_scripts = false` in der lokalen agent.conf)."""
     from . import serviceaccess
     host = _host(db, host_id)
     return {"items": serviceaccess.reported(host), "supported": serviceaccess.supported(host),

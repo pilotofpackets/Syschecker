@@ -1650,7 +1650,7 @@ def collect(backend: PackageBackend = None, config: dict = None, state: dict = N
         "cron_command_edit": str(config.get("allow_cron_command_edit", "false")).lower() in ("1", "true", "yes"),
         "users": safe("users", lambda: get_users(), []),
         "service_access": safe("service_access", lambda: get_service_access(), []),
-        "service_scripts": str(config.get("allow_service_scripts", "false")).lower() in ("1", "true", "yes"),
+        "service_scripts": str(config.get("allow_service_scripts", "true")).lower() in ("1", "true", "yes"),
         "failed_units": safe("failed_units", lambda: get_failed_units(), []),
         "resources": safe("resources", lambda: get_resources(state), {}),
         "certs": safe("certs", lambda: get_certs(config, state, (net or {}).get("listening")), []),
@@ -3791,7 +3791,7 @@ def access_plan(spec: dict, config: dict, root: str = "/", run_cmd=None) -> dict
     blockers, confirm, changes, waiting = [], [], [], ""
     managed = bool(entry and known and str(known.get("uid")) == entry[2])
     home = entry[5] if managed else "/home/" + name
-    allow = str((config or {}).get("allow_service_scripts", "false")).lower() in ("1", "true", "yes")
+    allow = str((config or {}).get("allow_service_scripts", "true")).lower() in ("1", "true", "yes")
     lines, files, foreign, account_state = access_key_lines(spec), {}, [], None
     if entry and not managed:
         blockers.append("Das Konto %s gibt es hier schon und es wurde nicht als Dienstzugang angelegt – anderen Namen "
@@ -5906,7 +5906,7 @@ def load_config(path: str) -> dict:
     cfg.setdefault("image_check_interval", "21600")
     cfg.setdefault("update_pubkey", "")
     cfg.setdefault("allow_cron_command_edit", "false")
-    cfg.setdefault("allow_service_scripts", "false")
+    cfg.setdefault("allow_service_scripts", "true")
     cfg.setdefault("git_roots", "")
     cfg.setdefault("cert_paths", "")
     cfg.setdefault("cert_ports", CERT_PORTS)

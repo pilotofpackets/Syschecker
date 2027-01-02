@@ -27,7 +27,8 @@
   <p>Diesen Befehl einmal als root auf {{ host.hostname }} ausführen{{ ', im Ordner mit dem Skript' if not c.spec.script }}, danach neu prüfen.</p>
   <pre class="cmd access-cmd">{{ c.command|_keep }}</pre>
   {% if c.spec.script %}<details class="fold mt-8"><summary>Inhalt des Skripts</summary><div class="fold-body"><pre class="cmd">{{ c.spec.script|_keep }}</pre></div></details>
-  {% if not r.script.allowed %}<p class="help">syschecker legt Skripte nur selbst ab, wenn auf dem Host <code>allow_service_scripts = true</code> in <code>/etc/syschecker/agent.conf</code> steht.</p>{% endif %}{% endif %}</div>{% endif %}
+  {% if not r.script.allowed %}<p class="help">Auf diesem Host darf syschecker keine Skripte ablegen: <code>allow_service_scripts = false</code> in <code>/etc/syschecker/agent.conf</code>.</p>{% endif %}
+  {% else %}<p class="help">Oder unter „Angaben ändern“ den Inhalt des Skripts eintragen, dann legt syschecker es selbst ab.</p>{% endif %}</div>{% endif %}
 {% if c.missing_packages %}{% call m.hint('', 'warn', 'Pakete fehlen:') %}{{ c.missing_packages|join(', ') }}{% endcall %}{% endif %}
 {% if c.state != 'applied' %}
 {% if r.confirm %}<div class="panel"><h2 class="mt-0">Bitte bestätigen</h2><ul class="m-0">{% for b in r.confirm %}<li>{{ b }}</li>{% endfor %}</ul>

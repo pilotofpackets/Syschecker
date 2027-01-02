@@ -25,7 +25,8 @@ SCRIPT = "#!/bin/sh\necho \"erlaubt: $1\"\n"
 SHA = hashlib.sha256(SCRIPT.encode()).hexdigest()
 SPEC = {"name": "zertdienst", "comment": "Beispiel: Zertifikate", "ssh_keys": [key()], "from": [], "path": PATH,
         "sudo": True, "pass_original_command": True}
-ALLOW = {"allow_service_scripts": "true"}
+ALLOW = {}                                      # Standard: Skripte dürfen installiert werden
+DENY = {"allow_service_scripts": "false"}
 
 
 class Box:
@@ -298,10 +299,10 @@ def test_script_must_belong_to_root_alone(box, monkeypatch):
     assert box.job()[0] == 3 and "andere Stelle" in box.job()[1]
 
 
-def test_script_is_only_installed_when_allowed_locally(box):
+def test_script_is_installed_unless_forbidden_locally(box):
     want = {"script": SCRIPT, "sha256": SHA}
     target = box.root / PATH.lstrip("/")
-    for config in ({}, {"allow_service_scripts": "false"}, {"allow_cron_command_edit": "true"}):
+    for config in (DENY, {"allow_service_scripts": "nein"}, {"allow_service_scripts": ""}):
         rc, text, res = box.job(spec=want, config=config)
         assert rc == 3 and not target.exists() and res["waiting"] and not res["script"]["allowed"]
     rc, text, res = box.job(spec=want, config=ALLOW)
@@ -321,7 +322,7 @@ def test_script_is_only_installed_when_allowed_locally(box):
     assert box.job(spec=want2, config=ALLOW, expect=res["expect"])[0] == 0 and target.read_text() == new
     # ohne Erlaubnis reicht eine abweichende Datei nicht
     target.write_text("#!/bin/sh\n")
-    rc, text, _ = box.job(spec=want2)
+    rc, text, _ = box.job(spec=want2, config=DENY)
     assert rc == 3 and "anderen Inhalt" in text
     target.write_text(new)
     rc, text = box.remove(remove_script=True)
@@ -437,7 +438,7 @@ def test_proxmox_and_allowed_jobs_refuse(monkeypatch):
     assert status == "failed" and "Proxmox-Node" in out and "service_access" not in agent.PVE_ALLOWED_JOBS
 
 
-def test_server_cannot_allow_scripts(tmp_path):
+def test_server_cannot_lift_the_local_ban(tmp_path):
     """Kein Job schreibt allow_service_scripts; der einzige Schreibweg in agent.conf kennt nur git_roots."""
     conf = tmp_path / "agent.conf"
     conf.write_text("[agent]\nallow_service_scripts = false\n")
@@ -516,7 +517,7 @@ def test_real_sshd_allows_only_the_command(real):
         status, rc, out, _ = agent.execute_job({"type": "service_access", "params": {
             "action": action, "spec": dict(spec, **changes)}}, None, config)
         return status, out
-    status, out = job(config={})
+    status, out = job(config=DENY)
     assert status == "failed" and not os.path.exists(REAL_PATH) and not agent._passwd_entry("/", REAL)
     status, out = job()
     assert status == "success", out

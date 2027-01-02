@@ -24,7 +24,7 @@
     <summary>Skript und Pakete <span class="muted">optional</span></summary>
     <div class="fold-body">
       <label class="field">Inhalt des Skripts<textarea class="mono" rows="8" name="a{{ i }}_script" data-f="script" autocomplete="off" spellcheck="false" wrap="off" placeholder="#!/bin/bash">{{ '\n' if e.script }}{{ (e.script or '')|_keep }}</textarea>
-        <span class="fhint">Der Host legt es nur selbst ab, wenn seine agent.conf das erlaubt. Sonst zeigt syschecker dir den Befehl dafür.</span></label>
+        <span class="fhint">syschecker legt es auf dem Host ab, nach der Vorschau.</span></label>
       <label class="field mt-8">SHA-256 des Skripts<input class="mono" name="a{{ i }}_sha256" data-f="sha256" value="{{ e.sha256 or '' }}" pattern="[0-9a-f]{64}" maxlength="64" autocomplete="off" spellcheck="false">
         <span class="fhint">Ohne Inhalt: Der Zugang gilt nur für genau dieses Skript. Leer = das Skript, das schon auf dem Host liegt.</span></label>
       <div class="field mt-8">Pakete, die das Skript braucht<textarea data-list data-none data-label="+ Paket hinzufügen" name="a{{ i }}_packages" data-f="packages" placeholder="sudo">{{ (e.packages or [])|join('\n') }}</textarea></div>

@@ -1697,6 +1697,7 @@
   "Nur den syschecker-Agent auf diesem Node auf {0} aktualisieren (signiert)? Das System selbst bleibt unverändert.": "Update only the syschecker agent on this node to {0} (signed)? The system itself stays unchanged."
  },
  "strings": {
+  "Dienstzugänge dieses Hosts mit Abweichungen. `supported` ist leer, wenn der Host sie anbietet, sonst steht dort der Grund; `scripts_allowed` = der Agent darf Skripte installieren (Standard; aus mit `allow_service_scripts = false` in der lokalen agent.conf).": "Service accesses of this host with deviations. `supported` is empty if the host offers them, otherwise it holds the reason; `scripts_allowed` = the agent may install scripts (default; off with `allow_service_scripts = false` in the local agent.conf).",
   "Dienstzugang darf|Dienstzugänge dürfen": "service access may|service accesses may",
   "Dienstzugang nicht dicht": "service access not tight",
   "Dienstzugänge auf ihren Befehl beschränkt": "Service access limited to its command",
@@ -1741,7 +1742,6 @@
   "Dienstzugang entfernen: Schlüssel, sudo-Regel und Konto. Das Skript bleibt, außer mit `remove_script=true` (nur, wenn syschecker es installiert hat und es seitdem unverändert ist).": "Remove a service access: keys, sudo rule and account. The script stays, except with `remove_script=true` (only if syschecker installed it and it is unchanged since).",
   "Dienstzugang wird|Dienstzugänge werden": "service access is|service accesses are",
   "Dienstzugänge bitte über die Host-Seite, das Profil oder den Bauplan einrichten (API: /hosts/{id}/service-access)": "Please set up service accesses on the host page, in the profile or in the build plan (API: /hosts/{id}/service-access)",
-  "Dienstzugänge dieses Hosts mit Abweichungen. `supported` ist leer, wenn der Host sie anbietet, sonst steht dort der Grund; `scripts_allowed` = die lokale agent.conf erlaubt das Installieren von Skripten.": "Service accesses of this host with deviations. `supported` is empty if the host offers them, otherwise it holds the reason; `scripts_allowed` = the local agent.conf allows installing scripts.",
   "Dienstzugänge dürfen nur Admins einrichten": "Only admins may set up service accesses",
   "Dienstzugänge gibt es nur unter Linux": "Service accesses only exist on Linux",
   "Dienstzugänge im Bauplan dürfen nur Admins ändern": "Only admins may change service accesses in the build plan",
@@ -5966,6 +5966,9 @@
   "Je Empfänger eine Anfrage nach deiner Vorlage. Platzhalter: <code>{to}</code> (Nummer bzw. Gruppenname), <code>{text}</code> (Meldung, kurz und ohne Emoji, höchstens 300 Zeichen), <code>{subject}</code>, <code>{key}</code> (das geheime Feld – nie Schlüssel direkt in Adresse oder Inhalt schreiben). In der Adresse und in Formular-Inhalten werden sie URL-kodiert, in JSON passend maskiert. Erfolg: HTTP 2xx und keine Antwort, die mit <code>ERROR</code> beginnt.<br><br><strong>Beispiele</strong> – eigenes Gateway mit JSON: Adresse <code>https://sms.example.org/send</code>, Header <code>Authorization: Bearer {key}</code>, Inhalt <code>{\"to\": \"{to}\", \"text\": \"{text}\", \"truncate\": true}</code> (für Empfängergruppen des Gateways <code>\"group\": \"{to}\"</code>). · Teltonika-Router: Methode GET, Adresse <code>http://192.168.1.1/cgi-bin/sms_send?username=admin&amp;password={key}&amp;number={to}&amp;text={text}</code>. · Formular-Gateway: Inhalt <code>to={to}&amp;message={text}&amp;apikey={key}</code>. Ohne eigene Auswahl gehen nur <strong>kritische</strong> Ereignisse per SMS. Mit „Testnachricht senden“ ausprobieren – Fehlertexte des Gateways stehen im Versandprotokoll.": "One request per recipient, following your template. Placeholders: <code>{to}</code> (number or group name), <code>{text}</code> (the message, short and without emoji, at most 300 characters), <code>{subject}</code>, <code>{key}</code> (the secret field – never write keys directly into the address or body). In the address and in form bodies they are URL-encoded, in JSON escaped as needed. Success: HTTP 2xx and no answer starting with <code>ERROR</code>.<br><br><strong>Examples</strong> – own gateway with JSON: address <code>https://sms.example.org/send</code>, header <code>Authorization: Bearer {key}</code>, body <code>{\"to\": \"{to}\", \"text\": \"{text}\", \"truncate\": true}</code> (for recipient groups of the gateway <code>\"group\": \"{to}\"</code>). · Teltonika router: method GET, address <code>http://192.168.1.1/cgi-bin/sms_send?username=admin&amp;password={key}&amp;number={to}&amp;text={text}</code>. · Form gateway: body <code>to={to}&amp;message={text}&amp;apikey={key}</code>. Without a selection of its own only <strong>critical</strong> events go out by SMS. Try it with “Send test message” – error texts of the gateway are in the delivery log."
  },
  "html": {
+  "Auf diesem Host darf syschecker keine Skripte ablegen: [[0]]allow_service_scripts = false[[1]] in [[2]]/etc/syschecker/agent.conf[[3]].": "syschecker may not place scripts on this host: [[0]]allow_service_scripts = false[[1]] in [[2]]/etc/syschecker/agent.conf[[3]].",
+  "Oder unter „Angaben ändern“ den Inhalt des Skripts eintragen, dann legt syschecker es selbst ab.": "Or add the script contents under “Edit details”; then syschecker places it itself.",
+  "syschecker legt es auf dem Host ab, nach der Vorschau.": "syschecker places it on the host, after the preview.",
   "[[0]]Windows[[1]] [[2]]Netzwerk[[3]] [[4]]Weitere Netzwerkkarten[[5]] [[6]]Zeit (NTP)[[7]] [[8]]Benutzer[[9]] [[10]]Dienstzugänge[[11]] [[12]]Pakete[[13]] [[14]]Verantwortlich[[15]]": "[[0]]Windows[[1]] [[2]]Network[[3]] [[4]]More network cards[[5]] [[6]]Time (NTP)[[7]] [[8]]Users[[9]] [[10]]Service access[[11]] [[12]]Packages[[13]] [[14]]Responsible[[15]]",
   "+ Absender hinzufügen": "+ Add sender",
   "+ Dienstzugang hinzufügen": "+ Add service access",
@@ -5976,7 +5979,6 @@
   "Darf nur": "May only run",
   "Das Skript fehlt auf dem Host": "The script is missing on the host",
   "Das Skript {0} bleibt, es stammt nicht von syschecker.": "The script {0} stays; syschecker did not install it.",
-  "Der Host legt es nur selbst ab, wenn seine agent.conf das erlaubt. Sonst zeigt syschecker dir den Befehl dafür.": "The host only installs it itself if its agent.conf allows that. Otherwise syschecker shows you the command.",
   "Der Host wurde nicht geändert.": "The host was not changed.",
   "Der alte Stand gilt weiter.": "The previous state remains in effect.",
   "Die Vorlage ließ sich nicht prüfen.": "The template could not be checked.",
@@ -6026,7 +6028,6 @@
   "derselbe Schlüssel ohne Einschränkung": "the same key without restrictions",
   "nur, wenn sie fehlt": "only if it is missing",
   "sudo-Regel": "sudo rule",
-  "syschecker legt Skripte nur selbst ab, wenn auf dem Host [[0]]allow_service_scripts = true[[1]] in [[2]]/etc/syschecker/agent.conf[[3]] steht.": "syschecker only installs scripts itself if the host has [[0]]allow_service_scripts = true[[1]] in [[2]]/etc/syschecker/agent.conf[[3]].",
   "vorhanden": "present",
   "wird angelegt": "will be created",
   "wird ersetzt": "will be replaced",

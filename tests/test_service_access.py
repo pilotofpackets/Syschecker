@@ -12,7 +12,7 @@ import syschecker_agent as agent
 from conftest import enroll, make_report
 from syschecker_server import cleanup, drift, serviceaccess as sa
 from syschecker_server.hostplan import PlanError
-from test_service_access_agent import ALLOW, BAD, PATH, SCRIPT, SHA, SPEC, Box, key
+from test_service_access_agent import ALLOW, BAD, DENY, PATH, SCRIPT, SHA, SPEC, Box, key
 
 FULL = dict(SPEC, sha256=SHA, script=SCRIPT)
 
@@ -32,7 +32,7 @@ class Host:
     def report(self):
         data = dict(make_report(self.hostname), agent_version=self.version, **self.extra)
         if self.version >= sa.MIN_AGENT:
-            data.update(service_access=agent.get_service_access(str(self.box.root)), service_scripts=bool(self.config))
+            data.update(service_access=agent.get_service_access(str(self.box.root)), service_scripts=self.config != DENY)
         assert self.http.post("/api/v1/agent/report", json=data).status_code == 200
 
     def work(self):
@@ -157,6 +157,7 @@ def test_state_changed_since_preview(api, app, host):
 
 
 def test_missing_script_shows_the_command(api, host):
+    host.config = DENY
     c = _check(api, host, FULL)
     assert c["state"] == "waiting" and c["result"]["script"]["allowed"] is False
     assert c["command"].startswith("base64 -d <<'ENDE' | install -o root -g root -m 0755 /dev/stdin " + PATH)
@@ -304,6 +305,7 @@ def _profile(api, **entry):
 def test_profile_desired_state(api, app, web, host):
     from test_users import login, make_user
     _profile(api)
+    host.config = DENY
     api.patch(f"/api/v1/hosts/{host.id}", json={"profile": "p1"})
     want = api.get(f"/api/v1/hosts/{host.id}/desired").json()["comparison"]
     assert want["service_access"][0]["problems"] == ["fehlt"] and not want["ok"]
@@ -414,6 +416,7 @@ def _form(i=0, **over):
 
 
 def test_web_check_apply_remove(app, web, host):
+    host.config = DENY
     page = web.get(f"/hosts/{host.id}?tab=accounts").text
     assert "Dienstzugang anlegen" in page and "Vorlage einfügen" in page and "Noch keine Dienstzugänge" in page
     r = web.post(f"/hosts/{host.id}/service-access", data=_form(script=SCRIPT.replace("\n", "\r\n")), follow_redirects=False)
@@ -581,3 +584,32 @@ def test_english_pages_never_translate_the_script(api, app, web, host):
         data = api.get(f"{host.url}/checks/{cid}", headers={"Accept-Language": "en"}).json()
         assert data["spec"]["script"] == script and data["spec"]["comment"] == "Zertifikate"
         assert "# Zertifikate" in data["result"]["script"]["diff"]
+
+
+def test_script_is_installed_from_the_server_by_default(api, app, web, host):
+    """Ohne Schritt am Host: einzeln mit Vorschau und aus dem Profil."""
+    target = host.box.root / PATH.lstrip("/")
+    assert api.get(host.url).json()["scripts_allowed"] is True
+    url = web.post(f"/hosts/{host.id}/service-access", data=_form(script=SCRIPT), follow_redirects=False).headers["location"]
+    host.work()
+    page = web.get(url).text
+    assert "wird angelegt" in page and url + "/apply" in page and not target.exists()
+    web.post(url + "/apply")
+    host.work()
+    assert target.read_text() == SCRIPT and host.box.keys.exists() and "Eingerichtet." in web.get(url).text
+    api.delete(f"{host.url}/zertdienst?remove_script=true")
+    host.work()
+    assert not target.exists()
+    _profile(api)
+    api.patch(f"/api/v1/hosts/{host.id}", json={"profile": "p1"})
+    api.post(f"/api/v1/hosts/{host.id}/apply/service_access")
+    host.work()
+    assert target.read_text() == SCRIPT
+    assert api.get(f"/api/v1/hosts/{host.id}/desired").json()["comparison"]["service_access"][0]["ok"]
+
+
+def test_missing_script_without_contents_offers_to_add_it(api, web, host):
+    url = web.post(f"/hosts/{host.id}/service-access", data=_form(), follow_redirects=False).headers["location"]
+    host.work()
+    page = web.get(url).text
+    assert "den Inhalt des Skripts eintragen" in page and "install -o root" in page
