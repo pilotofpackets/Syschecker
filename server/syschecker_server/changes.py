@@ -97,18 +97,24 @@ def start(db: Database, title: str, note: str, actions: dict, hosts: list[dict],
             row = db.plan_for_host(host["id"])
             plan = row["plan"] if row else None
         if "users" in actions:
+            from . import serviceaccess
+            taken = serviceaccess.names(host)              # Dienstzugänge bleiben, wie sie bestätigt wurden
+            for op in [op for op in actions["users"] if op["name"] in taken]:
+                item("users", None, f"{op['name']} ist auf diesem Host ein Dienstzugang – dort ändern oder entfernen",
+                     skipped=True)
+            ops = [op for op in actions["users"] if op["name"] not in taken]
             profile_names = {u["name"] for u in hostplan.profile_users(db.get_profile(host.get("profile") or ""))}
-            for op in actions["users"]:
+            for op in ops:
                 text = f"Benutzer {op['name']}: {hostplan.USER_ACTIONS[op['action']]}"
                 if op["action"] in ("delete", "delete_home") and op["name"] in profile_names:
                     text += " – steht im Profil, der Soll/Ist-Vergleich meldet ihn dort weiter als fehlend"
                 item("users", db.create_job(host["id"], op["job"], op["params"], created_by=user, immediate=True), text)
-            changes_pw = {op["name"]: op.get("ssh_password") for op in actions["users"]
+            changes_pw = {op["name"]: op.get("ssh_password") for op in ops
                           if op.get("ssh_password") is not None or op["action"] in ("delete", "delete_home")}
-            if any(op["action"] == "unlock" for op in actions["users"]):      # Entsperren stellt den Stand davor her
+            if any(op["action"] == "unlock" for op in ops):      # Entsperren stellt den Stand davor her
                 from .accountops import lost_ssh
                 lost = lost_ssh(db, host["id"])
-                changes_pw.update({op["name"]: True for op in actions["users"]
+                changes_pw.update({op["name"]: True for op in ops
                                    if op["action"] == "unlock" and op["name"] in lost})
             if changes_pw:
                 last = db.one("SELECT params_json FROM jobs WHERE host_id = ? AND type = 'ssh_password' "
@@ -129,9 +135,9 @@ def start(db: Database, title: str, note: str, actions: dict, hosts: list[dict],
                         gone, left = [n for n in base if n not in users], ", ".join(users) or "niemanden"
                         item("users", job, f"SSH mit Passwort: Freigabe für {', '.join(gone)} entfernt, erlaubt für {left}"
                              if gone else f"SSH mit Passwort: erlaubt für {left}")
-            if actions["save_desired"] and plan is not None:
+            if ops and actions["save_desired"] and plan is not None:
                 plan_users = list(plan.get("users") or [])
-                for op in actions["users"]:
+                for op in ops:
                     plan_users = hostplan.apply_user_op_to_plan(plan_users, op)
                 plan["users"] = plan_users
                 plan_changed = True

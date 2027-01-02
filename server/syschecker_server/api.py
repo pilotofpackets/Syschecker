@@ -94,7 +94,7 @@ def job_fits_host(host: dict | None, jtype: str) -> bool:
         return False
 
 
-ADMIN_JOB_TYPES = ("git_roots_set",)
+ADMIN_JOB_TYPES = ("git_roots_set", "service_access")
 
 
 def retry_job(db: Database, job: dict, user: str, role: str, settings=None) -> int:
@@ -191,6 +191,9 @@ def _validate_job(jtype: str, params: dict[str, Any] | None) -> dict[str, Any]:
                 (kb and not re.match(r"^[a-z]{2,8}([-_][a-z0-9]{1,20})?$", kb)) or not (loc or kb):
             raise ValueError("Sprache (z. B. de_DE.UTF-8) oder Tastatur (z. B. de) ungültig")
         clean.update({k: v for k, v in (("locale", loc), ("keyboard", kb)) if v})
+    if jtype == "service_access":               # Prüfung, Vorschau und Rechte liegen in serviceaccess.py
+        raise ValueError("Dienstzugänge bitte über die Host-Seite, das Profil oder den Bauplan einrichten "
+                         "(API: /hosts/{id}/service-access)")
     if jtype == "cis_scan":                     # Parameter setzt cis.scan_params (Prüfinhalt, Profil, Prüfsumme)
         if not (re.match(r"^[a-z0-9]{3,20}$", str(params.get("product") or ""))
                 and re.match(r"^[a-z0-9_]{2,40}$", str(params.get("profile") or ""))
@@ -556,6 +559,12 @@ def queue_initial_plan_jobs(db: Database, plan_id: int, host_id: str) -> int:
         if u.get("ssh_keys") or u.get("password_hash"):
             db.create_job(host_id, "user_ensure", u, created_by="bauplan", immediate=True)
             n += 1
+    from . import serviceaccess
+    for e in serviceaccess.desired(profile, plan):     # nach Paketen und Benutzern; fehlt nur das Skript, geht es weiter
+        db.create_job(host_id, "service_access", serviceaccess.desired_job(e), created_by="bauplan", immediate=True)
+        db.audit("bauplan", "service_access.apply", f"{plan['hostname']}: {serviceaccess.audit_text(e)} ({e['source']})")
+        names.add(e["name"])                           # Pflichtbenutzer gleichen Namens: kein zweites Konto
+        n += 1
     banned_users = set(lines_of((profile or {}).get("forbidden_users")))
     for name in lines_of((profile or {}).get("required_users")):
         # Pflichtbenutzer ohne eigene Zugangsdaten: als gesperrtes Konto anlegen (z. B. Dienstkonto)
@@ -889,6 +898,9 @@ def agent_jobs(request: Request, host: dict = Depends(require_agent), db: Databa
             log.exception("Geprüftes Update nach verlorenem Ergebnis von Job %s", jid)
     from .scheduling import deliver_filter
     jobs = db.claim_jobs(host["id"], deliver_filter(db, host))
+    if any(j["type"] == "service_access" for j in jobs):
+        from . import serviceaccess            # Skript erst jetzt einsetzen (steht nie im Job)
+        jobs = [serviceaccess.expand(db, db.get_host(host["id"]), j) for j in jobs]
     if any(j["type"] == "pve_backup_setup" for j in jobs):
         from . import pvenodes                 # Zugangsdaten erst jetzt einsetzen (stehen nie im Job)
         jobs = [pvenodes.expand(db, j) for j in jobs]
@@ -909,6 +921,9 @@ class JobResult(BaseModel):
 @router.post("/agent/jobs/{job_id}", tags=["agent"])
 def agent_job_result(job_id: int, result: JobResult, request: Request, host: dict = Depends(require_agent),
                      db: Database = Depends(get_db)):
+    if "#syschecker-service-access" in (result.output or ""):
+        from . import serviceaccess
+        result.output = serviceaccess.take_result(db, host["id"], job_id, result.output)
     if host.get("pending") or not db.finish_job(host["id"], job_id, result.status, result.exit_code, result.output):
         raise HTTPException(status_code=404, detail="Job nicht gefunden oder nicht in Ausführung")
     job = db.get_job(job_id) or {}
@@ -1280,9 +1295,11 @@ SECRET_KEYS = ("password_hash", "password", "ubuntu_pro_token")
 
 
 def redact(obj):
-    """Geheimnisse (Passwort-Hashes, Tokens) in verschachtelten Daten für Nicht-Admins ersetzen."""
+    """Geheimnisse (Passwort-Hashes, Tokens) und Skripte von Dienstzugängen für Nicht-Admins ersetzen."""
+    def secret(k, v):       # „script“ eines Git-Projekts ist nur ein Pfad und bleibt sichtbar
+        return k in SECRET_KEYS or k == "script" and isinstance(v, str) and v.startswith("#!")
     if isinstance(obj, dict):
-        return {k: ("***" if v else "") if k in SECRET_KEYS else redact(v) for k, v in obj.items()}
+        return {k: ("***" if v else "") if secret(k, v) else redact(v) for k, v in obj.items()}
     if isinstance(obj, list):
         return [redact(v) for v in obj]
     return obj
@@ -1560,6 +1577,10 @@ def profile_passwords(profile: dict, old_install: dict) -> None:
         elif not root.get("password") and _keep(root.get("password_hash")):
             root["password_hash"] = (old_install.get("root") or {}).get("password_hash") or ""
         inst["root"] = hostplan.normalize_root(root)
+    if inst.get("service_access"):
+        from . import serviceaccess
+        inst["service_access"] = serviceaccess.normalize_entries(inst["service_access"],
+                                                                 old=old_install.get("service_access"))
 
 
 @router.put("/profiles/{name}", tags=["admin"], dependencies=admin_only)
@@ -1568,7 +1589,8 @@ def put_profile(name: str, profile: dict[str, Any] = Body(...), db: Database = D
     """Profil anlegen oder ersetzen (Aufbau wie GET; `install.pve_templates` = Proxmox-Template je Umgebung,
     z. B. {"1": 9000}). Passwörter wie im Formular: `install.password`,
     `install.users[].password`, `install.root.password` als Klartext (wird gehasht); fehlt es oder steht dort
-    „***“, bleibt das bisherige; `password_clear: true` entfernt es."""
+    „***“, bleibt das bisherige; `password_clear: true` entfernt es. Dienstzugänge: `install.service_access` = Liste
+    mit den Feldern aus POST /hosts/{id}/service-access, zusätzlich `packages`."""
     if not PROFILE_NAME_RE.match(name):
         raise HTTPException(status_code=400, detail="Ungültiger Profilname")
     from . import hostplan

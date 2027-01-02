@@ -412,6 +412,7 @@ def normalize_plan(plan: dict) -> dict:
         except WindowsError as e:
             raise PlanError(str(e))
         out["users"], out["packages"], out["root"], out["ntp_servers"] = [], [], None, []
+        out["service_access"] = []
     if not out["managed"] and method != "proxmox":
         raise PlanError("Maschinen ohne Agent gibt es nur als Proxmox-VM")
     if len(out["extra_nics"]) > MAX_EXTRA_NICS:
@@ -421,6 +422,9 @@ def normalize_plan(plan: dict) -> dict:
     names = [u["name"] for u in out["users"]]
     if len(names) != len(set(names)):
         raise PlanError("Benutzernamen müssen eindeutig sein")
+    if plan.get("service_access") and out["os"] == "linux" and out["managed"]:
+        from .serviceaccess import normalize_entries
+        out["service_access"] = normalize_entries(plan["service_access"], names)
     if out["mac"] and not MAC_RE.match(out["mac"]):
         raise PlanError("Ungültige MAC-Adresse (aa:bb:cc:dd:ee:ff)")
     if method == "pxe" and not out["mac"]:
@@ -487,11 +491,13 @@ def ssh_password_users(profile: dict | None, plan: dict | None) -> list[str]:
 
 def desired_packages(profile: dict | None, plan: dict | None) -> list[str]:
     from .drift import parse_requirements
+    from .serviceaccess import desired as desired_access
     pkgs = []
     if profile:
         pkgs += [name for name, _, _ in parse_requirements(profile.get("required_packages", ""))]
         pkgs += [p for p in (profile.get("install") or {}).get("extra_packages") or [] if p]
     pkgs += (plan or {}).get("packages") or []
+    pkgs += [p for e in desired_access(profile, plan) for p in e["packages"]]
     return list(dict.fromkeys(pkgs))
 
 
@@ -631,6 +637,17 @@ def plan_conflicts(profile: dict | None, plan: dict) -> list[str]:
     if dup:
         out.append(f"Benutzer {', '.join(dup)} kommt schon aus dem Profil „{profile['name']}“ – dort ändern, "
                    "der Bauplan kann nur weitere Benutzer ergänzen")
+    access = {e["name"] for e in plan.get("service_access") or []}
+    theirs = {e.get("name") for e in (profile.get("install") or {}).get("service_access") or []}
+    if access & theirs:
+        out.append(f"Dienstzugang {', '.join(sorted(access & theirs))} kommt schon aus dem Profil "
+                   f"„{profile['name']}“ – dort ändern")
+    both = sorted((access & own) | (theirs & {u["name"] for u in plan.get("users") or []}))
+    if both:
+        out.append(f"{', '.join(both)} ist zugleich Benutzer und Dienstzugang")
+    bad = sorted(access & banned_users)
+    if bad:
+        out.append(f"Dienstzugang {', '.join(bad)} ist im Profil „{profile['name']}“ verboten")
     return out
 
 
@@ -653,6 +670,13 @@ def profile_conflicts(profile: dict) -> list[str]:
     bad = sorted(u for u in users if u in banned_users)
     if bad:
         out.append(f"Benutzer {', '.join(bad)} ist zugleich vorgesehen und verboten")
+    access = {e.get("name") for e in inst.get("service_access") or []}
+    bad = sorted(access & banned_users)
+    if bad:
+        out.append(f"Dienstzugang {', '.join(bad)} ist zugleich vorgesehen und verboten")
+    bad = sorted(access & (users - set(lines_of(profile.get("required_users")))))
+    if bad:
+        out.append(f"{', '.join(bad)} ist zugleich Benutzer und Dienstzugang")
     on = set(lines_of(profile.get("required_services")))
     bad = sorted(s for s in lines_of(profile.get("forbidden_services")) if s in on)
     if bad:
@@ -944,8 +968,10 @@ def compare(db, host: dict, profile: dict | None, plan: dict | None) -> dict:
             net_checks.append({"label": "DNS " + ", ".join(net["dns"]), "ok": dns == net["dns"],
                                "actual": ", ".join(dns) or "–"})
     result["network"] = net_checks
+    from . import serviceaccess
+    result["service_access"] = serviceaccess.compare(db, host, serviceaccess.desired(profile, plan))
     result["ok"] = all(p["ok"] for p in result["packages"]) and all(u["ok"] for u in users) and \
-        all(c["ok"] for c in net_checks)
+        all(c["ok"] for c in net_checks) and all(a["ok"] for a in result["service_access"])
     return result
 
 
@@ -987,6 +1013,9 @@ def check_profile(db, profile: dict) -> None:
     Bauplänen, die es benutzen. Wirft PlanError mit allen Funden."""
     inst = profile.setdefault("install", {})
     inst["pve_templates"] = normalize_pve_templates(inst.get("pve_templates"))
+    if inst.get("service_access"):
+        from .serviceaccess import normalize_entries
+        inst["service_access"] = normalize_entries(inst["service_access"])
     if inst["pve_templates"]:
         from . import proxmox
         known = {str(c["id"]) for c in proxmox.list_clusters(db)}

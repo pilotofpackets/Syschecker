@@ -25,7 +25,7 @@ SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_CONTENT = 128 * 1024
 MAX_DIFF = 20000
 # Jobs, die solche Dateien bewusst ändern – Änderung kurz danach wird ihnen zugeordnet
-CAUSING_JOBS = ("user_ensure", "cron_set", "network_apply", "upgrade", "full_upgrade", "install", "remove",
+CAUSING_JOBS = ("user_ensure", "service_access", "cron_set", "network_apply", "upgrade", "full_upgrade", "install", "remove",
                 "autoremove", "autoupdate_set", "agent_update")
 
 

@@ -2146,7 +2146,7 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
     except ValueError as e:
         return redirect(f"/profiles/{name}", err=str(e))
     # weitere Benutzer (zusätzlich zum Hauptbenutzer), Passwort leer = nur SSH-Key
-    from .web_plans import users_from_form  # spät importieren (zirkulärer Import)
+    from .web_plans import access_from_form, users_from_form  # spät importieren (zirkulärer Import)
     form = await request.form()
     old_hashes = {u.get("name"): u.get("password_hash") for u in existing_install.get("users") or []}
     extra_users = []
@@ -2158,6 +2158,12 @@ async def profile_save(request: Request, name: str, new_name: str = Form(""), de
     except hostplan.PlanError as e:
         return redirect(f"/profiles/{name}", err=f"Benutzer: {e}")
     install["users"] = extra_users
+    from .serviceaccess import normalize_entries
+    try:
+        install["service_access"] = normalize_entries(access_from_form(form), [u["name"] for u in extra_users],
+                                                      existing_install.get("service_access"))
+    except hostplan.PlanError as e:
+        return redirect(f"/profiles/{name}", err=str(e))
     # Proxmox-Template je Umgebung (Vorauswahl im Bauplan)
     install["pve_templates"] = {k[len("pve_template_"):]: str(v).strip() for k, v in form.items()
                                 if k.startswith("pve_template_") and str(v).strip()}

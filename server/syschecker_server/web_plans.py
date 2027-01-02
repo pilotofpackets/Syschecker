@@ -64,6 +64,24 @@ def nics_from_form(form) -> list[dict]:
             for i in idx]
 
 
+def _is_admin(request: Request) -> bool:
+    return has_role((current_user(request) or {}).get("role"), "admin")
+
+
+def check_access_rights(admin: bool, new: dict, old: dict | None) -> None:
+    """Dienstzugänge im Bauplan ändern nur Admins; alles andere am Bauplan dürfen Operatoren wie bisher."""
+    if not admin and (new.get("service_access") or []) != ((old or {}).get("service_access") or []):
+        raise PermissionError("Dienstzugänge im Bauplan dürfen nur Admins ändern")
+
+
+def access_from_form(form) -> list:
+    """Dienstzugänge aus Profil- und Bauplan-Formular (eine JSON-Liste, geprüft in serviceaccess.normalize_entries)."""
+    try:
+        return json.loads(form.get("service_access") or "[]")
+    except ValueError:
+        raise hostplan.PlanError("Dienstzugänge: Angaben nicht lesbar")
+
+
 def plan_from_form(form) -> dict:
     return {
         "hostname": form.get("hostname"), "profile": form.get("profile"), "method": form.get("method"),
@@ -82,7 +100,7 @@ def plan_from_form(form) -> dict:
             "ipam6": {"network_id": form.get("ipam6_network"), "label": form.get("ipam6_label") or "",
                       "register": form.get("ipam6_register") == "1"} if form.get("ipam6_network") else None,
         },
-        "users": users_from_form(form),
+        "users": users_from_form(form), "service_access": access_from_form(form),
         "extra_nics": nics_from_form(form),
         "packages": [p for v in (form.getlist("packages") if hasattr(form, "getlist") else [form.get("packages") or ""])
                      for p in re.split(r"[\s,;]+", v or "") if p],
@@ -182,6 +200,9 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
         if raw["root"]["ssh"] and not raw["root"]["password"] and form.get("root_password_clear") != "1":
             raw["root"]["password_hash"] = old_root.get("password_hash") or ""
     try:
+        if old and not _is_admin(request):       # Dienstzugänge ändern nur Admins – sonst bleiben die bisherigen
+            raw["service_access"] = old["plan"].get("service_access") or []
+        check_access_rights(_is_admin(request), raw, old["plan"] if old else None)
         if raw.get("series") and not old:
             created = create_series(db, raw, user)
             if len(created) == 1:
@@ -198,6 +219,8 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
             raw["hostname"] = series_mod.hostname(series_info, series_info["number"])
         wanted_series = raw.pop("series", None)
         plan = prepare_plan(db, raw)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except (hostplan.PlanError, ValueError) as e:
         return render(request, "plan_form.html", all_teams=_teams(db), plan=_rehydrate(raw), plan_id=plan_id,
                       host=db.get_host(host_id) if host_id else None, profiles=db.list_profiles(),
@@ -624,11 +647,11 @@ def desired_context(db: Database, host: dict) -> dict:
     return {"plan_row": row, "cmp": hostplan.compare(db, host, profile, plan)}
 
 
-APPLY_WHAT = ("packages", "users", "network")
+APPLY_WHAT = ("packages", "users", "service_access", "network")
 
 
 def apply_desired(db: Database, host: dict, what: str, user: str) -> dict:
-    """Soll-Zustand (packages | users | network) anwenden. -> {"message", "job_ids", "unchanged"};
+    """Soll-Zustand (packages | users | service_access | network) anwenden. -> {"message", "job_ids", "unchanged"};
     wirft hostactions.ActionError."""
     host_id = host["id"]
     ctx = desired_context(db, host)
@@ -657,6 +680,12 @@ def apply_desired(db: Database, host: dict, what: str, user: str) -> dict:
             job_ids.append(db.create_job(host_id, "ssh_password", {"mode": "users", "users": pw_users},
                                          created_by=user))
         msg = f"{len(todo)} Benutzer werden angelegt/aktualisiert"
+    elif what == "service_access":
+        from . import serviceaccess
+        job_ids = serviceaccess.apply_desired(db, host, cmp["service_access"], user)
+        if not job_ids:
+            return {"message": "Alle Dienstzugänge sind eingerichtet", "job_ids": [], "unchanged": True}
+        msg = f"{pl_count(len(job_ids), 'Dienstzugang wird|Dienstzugänge werden')} eingerichtet"
     elif what == "network":
         if not row or not row["plan"].get("network"):
             raise ActionError("Kein Netzwerk im Bauplan", 409)
@@ -665,16 +694,19 @@ def apply_desired(db: Database, host: dict, what: str, user: str) -> dict:
                                      created_by=user))
         msg = "Netzwerk wird angewendet – bei Verbindungsverlust automatische Rückabwicklung nach 90 s"
     else:
-        raise ActionError("Unbekannt – packages, users oder network", 404)
+        raise ActionError("Unbekannt – packages, users, service_access oder network", 404)
     db.audit(user, f"desired.apply.{what}", host["hostname"])
     return {"message": msg, "job_ids": job_ids, "unchanged": False}
 
 
 @router.post("/hosts/{host_id}/apply/{what}")
-def host_apply(host_id: str, what: str, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+def host_apply(request: Request, host_id: str, what: str, user: str = Depends(web_role("operator")),
+               db: Database = Depends(get_db)):
     host = db.get_host(host_id)
     if not host:
         raise HTTPException(status_code=404)
+    if what == "service_access" and not _is_admin(request):
+        raise HTTPException(status_code=403, detail="Dienstzugänge dürfen nur Admins einrichten")
     from .permissions import require_host
     require_host(db, user, host_id)
     try:

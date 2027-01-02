@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**843 Routen**, davon 500 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 436 API · 350 Weboberfläche.
+**850 Routen**, davon 505 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 443 API · 350 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -236,6 +236,12 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/hosts/{host_id}/remind` | web | operator |
 | POST | `/api/v1/hosts/{host_id}/role` | web | operator |
 | POST | `/api/v1/hosts/{host_id}/root` | web | operator |
+| GET | `/api/v1/hosts/{host_id}/service-access` | web | viewer |
+| POST | `/api/v1/hosts/{host_id}/service-access` | web | admin |
+| POST | `/api/v1/hosts/{host_id}/service-access/check` | web | admin |
+| GET | `/api/v1/hosts/{host_id}/service-access/checks/{check_id}` | web | admin |
+| POST | `/api/v1/hosts/{host_id}/service-access/checks/{check_id}/recheck` | web | admin |
+| DELETE | `/api/v1/hosts/{host_id}/service-access/{name}` | web | admin |
 | GET | `/api/v1/hosts/{host_id}/services` | web | viewer |
 | GET | `/api/v1/hosts/{host_id}/software` | web | viewer |
 | POST | `/api/v1/hosts/{host_id}/ssh-password` | web | operator |
@@ -387,6 +393,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/api/v1/schedules/{sid}/run` | web | operator |
 | GET | `/api/v1/search` | web | viewer |
 | GET | `/api/v1/seclog` | web | viewer |
+| POST | `/api/v1/service-access/template` | web | admin |
 | GET | `/api/v1/services/{name}` | web | viewer |
 | GET | `/api/v1/settings/app-push` | web | admin |
 | PUT | `/api/v1/settings/app-push` | web | admin |

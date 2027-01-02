@@ -1149,6 +1149,19 @@ CREATE TABLE IF NOT EXISTS git_found (
     updated_at INTEGER NOT NULL
 );
 
+-- Dienstzugang (serviceaccess.py): geprüfte Angaben und Ergebnis der Prüfung, höchstens einen Tag
+CREATE TABLE IF NOT EXISTS service_access_checks (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id       TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    job_id        INTEGER,
+    apply_job_id  INTEGER,
+    spec_json     TEXT NOT NULL,                -- mit Skript, bis angewendet
+    packages_json TEXT NOT NULL DEFAULT '[]',
+    result_json   TEXT NOT NULL DEFAULT '',
+    created_by    TEXT NOT NULL,
+    created_at    INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS pve_target_nodes (
     target_id   INTEGER NOT NULL,                -- Sicherungsziel (vm_backup_targets.id)
     host_id     TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
@@ -1228,6 +1241,7 @@ JOB_TYPES = {
     "user_ensure": "Benutzer anlegen/aktualisieren",
     "user_edit": "Benutzer anlegen/bearbeiten",
     "user_remove": "Benutzer sperren/löschen",
+    "service_access": "Dienstzugang (Konto für genau einen Befehl)",
     "linux_harden": "Grundschutz herstellen (Cloud-Image-Reste, SSH)",
     "cis_scan": "CIS-Abgleich (OpenSCAP, nur prüfen)",
     "service_set": "Dienste ein-/abschalten (laut Profil)",
@@ -1853,6 +1867,8 @@ class Database:
             "held_packages", "boot_time", "collected_at", "agent_update_key", "resources", "certs", "windows", "macos", "console_user",
             "mobile")}
         facts.update(clean_health_facts(report))
+        from .serviceaccess import clean_inventory
+        facts.update(clean_inventory(report))
         facts["os"] = os_info
         net = report.get("net") if isinstance(report.get("net"), dict) else None
         if net:

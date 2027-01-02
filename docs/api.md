@@ -7,7 +7,7 @@ Anmeldung: `Authorization: Bearer <API-Token>` (persönliches Token unter *Mein 
 
 Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) kommen in der Sprache des Kontos bzw. mit `Accept-Language: en` (oder `?lang=en`) englisch, sonst deutsch. Kennungen (Namen, Status, Art …) bleiben unverändert; deutsche Kennungen bekommen daneben die Übersetzung in `<feld>_label` (`status_label`, `state_label`, `kind_label`, `source_label`, `name_label` bei eingebauten Einträgen …). Bezeichnungs-Listen ({Kennung: Text}) kommen übersetzt. `/api/docs` zeigt diese Beschreibung ebenfalls in der Sprache der Anfrage. Details: [app.md](app.md#sprache).
 
-**468 Endpunkte.**
+**475 Endpunkte.**
 
 ## Agents und Einrichtung
 
@@ -73,7 +73,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | GET | `/api/v1/hosts/{host_id}` | viewer | Get Host |
 | PATCH | `/api/v1/hosts/{host_id}` | operator | Patch Host |
 | GET | `/api/v1/hosts/{host_id}/accounts` | viewer | Benutzerkonten mit SSH-Keys und der letzte Auftrag zur SSH-Passwort-Anmeldung. |
-| POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Soll-Zustand anwenden: what = packages (fehlende installieren) / users / network. |
+| POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Soll-Zustand anwenden: what = packages (fehlende installieren) / users / service_access (nur Admins) / network. |
 | GET | `/api/v1/hosts/{host_id}/apps/outdated` | viewer | Veraltete Programme eines Rechners (installiert, verfügbar, Quelle winget/homebrew, riskant ja/nein). |
 | PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Inventarnummer, Händler (supplier), Anschaffung, Garantie bis (JJJJ-MM-TT oder TT.MM.JJJJ), Standort, Ansprechpartner und Team (team: Name oder ID, leer = keins) setzen; weggelassene Felder bleiben unverändert. |
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Grundcheck eines Hosts: Punktzahl und Ergebnis je Prüfung (excepted = Begründung der Ausnahme). |
@@ -116,6 +116,12 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | POST | `/api/v1/hosts/{host_id}/remind` | operator | iPhone/iPad (Gerätemodus der App): Erinnerung per Apple Push an das Gerät – ohne Inhalt („Für dieses Gerät gibt es offene Punkte“); was zu tun ist, zeigt die App. 409, wenn das Gerät kein Push-Token gemeldet hat oder App |
 | POST | `/api/v1/hosts/{host_id}/role` | operator | Rolle setzen (server/client) oder wieder automatisch bestimmen lassen (auto). |
 | POST | `/api/v1/hosts/{host_id}/root` | operator | root-Konto: Passwort setzen/sperren, SSH-Anmeldung als root. |
+| GET | `/api/v1/hosts/{host_id}/service-access` | viewer | Dienstzugänge dieses Hosts mit Abweichungen. `supported` ist leer, wenn der Host sie anbietet, sonst steht dort der Grund; `scripts_allowed` = die lokale agent.conf erlaubt das Installieren von Skripten. |
+| POST | `/api/v1/hosts/{host_id}/service-access` | admin | Anlegen oder ändern: `{"check": 12}` wendet eine geprüfte Vorschau an, aber nur, wenn der Stand auf dem Host noch derselbe ist. Oder direkt die Felder wie bei …/check; dann wird nichts Fremdes ersetzt, sondern der Job sc |
+| POST | `/api/v1/hosts/{host_id}/service-access/check` | admin | Angaben prüfen und Vorschau erstellen; ändert nichts auf dem Host. Felder: name, comment, ssh_keys (Liste), from (Liste erlaubter Absender, leer = jeder), path (direkt unter /usr/local/sbin oder /usr/local/bin), sudo, pa |
+| GET | `/api/v1/hosts/{host_id}/service-access/checks/{check_id}` | admin | Ergebnis einer Prüfung (gilt einen Tag). `state`: running, failed, blocked (so geht es nicht), waiting (Skript fehlt, `command` einmal als root ausführen), ready (anwendbar) oder applied. `result` enthält Konto, Schlüsse |
+| POST | `/api/v1/hosts/{host_id}/service-access/checks/{check_id}/recheck` | admin | Mit denselben Angaben neu prüfen; `install: true` installiert vorher die fehlenden Pakete der Vorlage. |
+| DELETE | `/api/v1/hosts/{host_id}/service-access/{name}` | admin | Dienstzugang entfernen: Schlüssel, sudo-Regel und Konto. Das Skript bleibt, außer mit `remove_script=true` (nur, wenn syschecker es installiert hat und es seitdem unverändert ist). |
 | GET | `/api/v1/hosts/{host_id}/services` | viewer | Dienste des Hosts und Vergleich mit ähnlichen Hosts (gleiches Profil bzw. gleiche OS-Version). |
 | GET | `/api/v1/hosts/{host_id}/software` | viewer | Software nach Kategorie und nachträglich installierte Pakete (nicht aus der Grundinstallation). |
 | POST | `/api/v1/hosts/{host_id}/ssh-password` | operator | SSH-Anmeldung per Passwort ein-/ausschalten (für alle, keinen oder bestimmte Benutzer). |
@@ -541,6 +547,7 @@ Sprache: Texte in den Antworten (Fehlermeldungen, Bezeichnungen, Meldungen) komm
 | PUT | `/api/v1/pbs/{sid}` | admin | Ändern; ein leeres token_secret behält das gespeicherte, fetch_fingerprint=true übernimmt den Fingerprint neu. |
 | POST | `/api/v1/pbs/{sid}/check` | operator | Jetzt prüfen (sonst alle 5 Minuten mit der Proxmox-Überwachung). |
 | GET | `/api/v1/seclog` | viewer | Sicherheitsprotokoll-Einträge der Hosts (neueste zuerst). Filter: host_id, kind, days (1, 7, 30). |
+| POST | `/api/v1/service-access/template` | admin | Vorlage prüfen (Format „syschecker-service-access“, Version 1, siehe docs/dienstzugang.md) und die Felder daraus zurückgeben: `spec`, `packages`, `files`. Speichert nichts; `files` zeigt syschecker nur an. |
 | GET | `/api/v1/setup` | admin | Einrichtung: Schritte mit erkanntem Stand (``done``), optionale Schritte, Fortschritt der Pflichtschritte und ob der Hinweis auf dem Dashboard ausgeblendet ist. |
 | GET | `/api/v1/system/nodes` | viewer | Server und Datenbank: SQLite oder PostgreSQL, alle syschecker-Server mit Rolle, Version und Lebenszeichen, welcher davon aktiv ist (führt Zeitpläne und Sicherungen aus) und – bei PostgreSQL – die Replikation zur Standby- |
 | GET | `/api/v1/system/sbom` | admin | Software-Stückliste (SBOM, CycloneDX 1.5 JSON) dieser Installation: Python-Pakete der Laufzeitumgebung, Betriebssystem-Pakete (Debian im Docker-Image) und die ausgelieferten Agents mit SHA-256 – für Grype, Trivy, Depende |

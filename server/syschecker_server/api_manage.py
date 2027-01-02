@@ -569,17 +569,26 @@ def plan_get(plan_id: int, db: Database = Depends(get_db), user: dict = Depends(
     return _with_team(db, _plan_out(row, user["role"]))
 
 
+def _plan_rights(check, ident: dict, new: dict, old: dict | None) -> None:
+    try:
+        check(ident["role"] == "admin", new, old)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+
 @router.post("/plans", tags=["plans"])
 def plan_create(body: dict[str, Any] = Body(...), user: str = Depends(api_role("operator")),
-                db: Database = Depends(get_db)):
+                ident: dict = Depends(api_user), db: Database = Depends(get_db)):
     """Bauplan anlegen und starten – Aufbau wie im Formular (docs/bauplan.md), z. B.
     {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}},
      "proxmox": {"template": 9000, "node": "pve1"}}. Windows: "os": "windows", "windows": {…}.
     Serie statt Hostname: "series": {"prefix": "lx", "name": "ws", "digits": 2, "count": 3, "ip_end": "10.0.10.49"}
     -> lxws01, lxws02 … (nächste freie Nummern; bei fester IPv4 ist network.ipv4.address der Anfang des Bereichs);
     Antwort dann zusätzlich "plans": [{plan_id, hostname, ip, status}]. Verantwortlich für jede Maschine:
-    "owner": {"team": "Web" (Name oder ID), "contact", "location", "notes"}."""
-    from .web_plans import _start, create_series, prepare_plan
+    "owner": {"team": "Web" (Name oder ID), "contact", "location", "notes"}. Dienstzugänge (nur Admins):
+    "service_access": Liste mit den Feldern aus POST /hosts/{id}/service-access, zusätzlich "packages"."""
+    from .web_plans import _start, check_access_rights, create_series, prepare_plan
+    _plan_rights(check_access_rights, ident, body, None)
     if body.get("series"):
         try:
             created = create_series(db, dict(body), user)
@@ -662,11 +671,18 @@ def plan_update(plan_id: int, body: dict[str, Any] = Body(...), user: str = Depe
     Nichts wird neu installiert (dafür …/rebuild bzw. …/reinstall). Passwörter: ohne neues `password` bleibt der
     bisherige Hash (auch bei „***“ aus GET), `password_clear: true` entfernt ihn. Bei bestehender Proxmox-VM
     bleiben Umgebung, Node, Template und VMID unverändert."""
-    from .web_plans import prepare_plan
+    from .web_plans import check_access_rights, prepare_plan
     old = db.get_plan(plan_id)
     if not old:
         raise HTTPException(status_code=404, detail="Bauplan nicht gefunden")
     raw = dict(body)
+    before = old["plan"].get("service_access") or []
+    if "service_access" not in raw or ident["role"] != "admin" and raw["service_access"] == redact(before):
+        raw["service_access"] = before             # fehlt oder maskiert zurückgeschickt: unverändert
+    elif isinstance(raw["service_access"], list):
+        from .serviceaccess import unmask
+        raw["service_access"] = unmask(raw["service_access"], before)
+    _plan_rights(check_access_rights, ident, raw, old["plan"])
     old_hashes = {u.get("name"): u.get("password_hash") for u in old["plan"].get("users") or []}
     users = []
     for u in raw.get("users") or []:

@@ -308,12 +308,20 @@ def _host_issues(db: Database, host: dict, offline_after: int, now: int) -> list
         issues.append({"kind": "offline", "severity": "critical", "message": "Host meldet sich nicht"})
     if host.get("reboot_required"):
         issues.append({"kind": "reboot", "severity": "warning", "message": "Neustart erforderlich"})
+    from . import serviceaccess
+    access = {}                       # Dienstzugänge: Systemkonto mit Schlüssel ist dort gewollt, Abweichungen nicht
+    for e in serviceaccess.reported(host):
+        access[e["name"]] = e
+        for p in e["problems"]:
+            issues.append({"kind": "service_access",
+                           "severity": "critical" if p["code"] in serviceaccess.OPEN_CODES else "warning",
+                           "message": f"Dienstzugang {e['name']}: {p['text']}"})
     for u in db.query("SELECT name, password, login, system, key_count FROM host_users WHERE host_id = ?",
                       (host["id"],)):
         if u["password"] == "empty" and u["login"]:
             issues.append({"kind": "account", "severity": "critical",
                            "message": f"Konto {u['name']} hat ein leeres Passwort"})
-        if u["system"] and u["key_count"] and u["name"] != "root":
+        if u["system"] and u["key_count"] and u["name"] != "root" and u["name"] not in access:
             issues.append({"kind": "account", "severity": "warning",
                            "message": f"Systemkonto {u['name']} hat {pl_count(u['key_count'], 'SSH-Key|SSH-Keys')}"})
     for d in db.query(

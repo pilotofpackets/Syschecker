@@ -27,6 +27,7 @@ RETENTION = {
     "backup_target_checks": ("ts", 365, ""),
     "backup_target_space": ("ts", 730, ""),
     "cis_history": ("scanned_at", 730, ""),
+    "service_access_checks": ("created_at", 1, ""),
 }
 JOB_OUTPUT_DAYS = 30            # danach nur noch das Ende der Ausgabe behalten
 STUCK_HOURS = 6                 # Obergrenze für Job-Arten ohne eigenes Zeitlimit
@@ -34,7 +35,7 @@ HEARTBEAT_STALE = 600           # Agent ab 0.11.19 meldet sich je laufendem Job;
 JOB_LIMITS = {                  # Zeitlimit je Art (Sekunden ab Start) – darüber gilt ein laufender Job als hängend
     "refresh": 1800, "verify": 3600, "reboot": 1800, "agent_update": 1800, "git_status": 1800, "git_clone": 3600,
     "git_keygen": 900, "git_roots_set": 900, "upgrade": 3 * 3600, "full_upgrade": 4 * 3600, "install": 2 * 3600,
-    "remove": 2 * 3600, "autoremove": 2 * 3600,
+    "remove": 2 * 3600, "autoremove": 2 * 3600, "service_access": 900,
 }
 
 

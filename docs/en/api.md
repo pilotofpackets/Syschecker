@@ -7,7 +7,7 @@ Authentication: `Authorization: Bearer <API token>` (personal token under *My ac
 
 Language: texts in responses (error messages, labels, events) come in English with the account language set to English, `Accept-Language: en` or `?lang=en`. Identifiers (names, status, kind …) stay unchanged; German identifiers get the translation next to them in `<field>_label` (`status_label`, `state_label`, `kind_label` …).
 
-**468 endpoints.**
+**475 endpoints.**
 
 ## Agents and setup
 
@@ -73,7 +73,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | GET | `/api/v1/hosts/{host_id}` | viewer | Get host |
 | PATCH | `/api/v1/hosts/{host_id}` | operator | Patch host |
 | GET | `/api/v1/hosts/{host_id}/accounts` | viewer | User accounts with SSH keys and the last request for SSH password login. |
-| POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Apply the desired state: what = packages (install missing ones) / users / network. |
+| POST | `/api/v1/hosts/{host_id}/apply/{what}` | operator | Apply the desired state: what = packages (install missing ones) / users / service_access (admins only) / network. |
 | GET | `/api/v1/hosts/{host_id}/apps/outdated` | viewer | Outdated programs of a computer (installed, available, source winget/homebrew, risky yes/no). |
 | PATCH | `/api/v1/hosts/{host_id}/asset` | operator | Set inventory number, supplier, purchase, warranty until (YYYY-MM-DD or DD.MM.YYYY), location, contact and team (team: name or ID, empty = none); omitted fields stay unchanged. |
 | GET | `/api/v1/hosts/{host_id}/baseline` | viewer | Baseline check of a host: score and result per check (excepted = reason for the exception). |
@@ -116,6 +116,12 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | POST | `/api/v1/hosts/{host_id}/remind` | operator | iPhone/iPad (device mode of the app): reminder via Apple Push to the device – without content (“There are open items for this device”); the app shows what to do. 409 if the device has not reported a push token or Apple P |
 | POST | `/api/v1/hosts/{host_id}/role` | operator | Set the role (server/client) or let it be determined automatically again (auto). |
 | POST | `/api/v1/hosts/{host_id}/root` | operator | root account: set/lock password, SSH login as root. |
+| GET | `/api/v1/hosts/{host_id}/service-access` | viewer | Service accesses of this host with deviations. `supported` is empty if the host offers them, otherwise it holds the reason; `scripts_allowed` = the local agent.conf allows installing scripts. |
+| POST | `/api/v1/hosts/{host_id}/service-access` | admin | Create or change: `{"check": 12}` applies a checked preview, but only if the state on the host is still the same. Or directly the fields as in …/check; then nothing foreign is replaced, instead the job fails with the rea |
+| POST | `/api/v1/hosts/{host_id}/service-access/check` | admin | Check the details and build a preview; changes nothing on the host. Fields: name, comment, ssh_keys (list), from (list of allowed senders, empty = any), path (directly in /usr/local/sbin or /usr/local/bin), sudo, pass_or |
+| GET | `/api/v1/hosts/{host_id}/service-access/checks/{check_id}` | admin | Result of a check (valid for one day). `state`: running, failed, blocked (not possible like this), waiting (script is missing, run `command` once as root), ready (can be applied) or applied. `result` holds the account, k |
+| POST | `/api/v1/hosts/{host_id}/service-access/checks/{check_id}/recheck` | admin | Check again with the same details; `install: true` first installs the missing packages of the template. |
+| DELETE | `/api/v1/hosts/{host_id}/service-access/{name}` | admin | Remove a service access: keys, sudo rule and account. The script stays, except with `remove_script=true` (only if syschecker installed it and it is unchanged since). |
 | GET | `/api/v1/hosts/{host_id}/services` | viewer | Services of the host and comparison with similar hosts (same profile or same OS version). |
 | GET | `/api/v1/hosts/{host_id}/software` | viewer | Software by category and packages installed later (not from the base installation). |
 | POST | `/api/v1/hosts/{host_id}/ssh-password` | operator | Turn SSH password login on/off (for all, none or specific users). |
@@ -272,7 +278,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/plans` | viewer | Plans List |
-| POST | `/api/v1/plans` | operator | Create and start a build plan – same structure as the form (docs/bauplan.md), e.g. {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}}, "proxmox": {"template": 9000 |
+| POST | `/api/v1/plans` | operator | Create and start a blueprint – structure as in the form (docs/bauplan.md), e.g. {"hostname": "web01", "method": "proxmox", "profile": "ubuntu-24.04", "network": {"ipv4": {"mode": "dhcp"}}, "proxmox": {"template": 9000, " |
 | GET | `/api/v1/plans/series/preview` | viewer | Which hostnames and IPs a series would get (next free numbers, optionally from `start`, and addresses) – creates nothing. |
 | DELETE | `/api/v1/plans/{plan_id}` | operator | Delete only the blueprint – VM/machine remain unchanged (delete VM: DELETE /vms/{id}). |
 | GET | `/api/v1/plans/{plan_id}` | viewer | Plan Get |
@@ -541,6 +547,7 @@ Language: texts in responses (error messages, labels, events) come in English wi
 | PUT | `/api/v1/pbs/{sid}` | admin | Change; an empty token_secret keeps the stored one, fetch_fingerprint=true takes the fingerprint again. |
 | POST | `/api/v1/pbs/{sid}/check` | operator | Check now (otherwise every 5 minutes with the Proxmox monitoring). |
 | GET | `/api/v1/seclog` | viewer | Security log entries of the hosts (newest first). Filters: host_id, kind, days (1, 7, 30). |
+| POST | `/api/v1/service-access/template` | admin | Check a template (format “syschecker-service-access”, version 1, see docs/dienstzugang.md) and return its fields: `spec`, `packages`, `files`. Stores nothing; syschecker only shows `files`. |
 | GET | `/api/v1/setup` | admin | Setup: steps with their detected state (``done``), optional steps, progress of the required steps and whether the dashboard hint is hidden. |
 | GET | `/api/v1/system/nodes` | viewer | Servers and database: SQLite or PostgreSQL, all syschecker servers with role, version and heartbeat, which of them is active (runs schedules and backups) and – with PostgreSQL – the replication to the standby database. |
 | GET | `/api/v1/system/sbom` | admin | Software bill of materials (SBOM, CycloneDX 1.5 JSON) of this installation: Python packages of the runtime, operating system packages (Debian in the Docker image) and the shipped agents with SHA-256 – for Grype, Trivy, D |

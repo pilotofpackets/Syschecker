@@ -460,18 +460,112 @@ def host_desired(host_id: str, db: Database = Depends(get_db), who: dict = Depen
 
 
 @router.post("/hosts/{host_id}/apply/{what}", tags=["plans"])
-def host_apply(host_id: str, what: str, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
-    """Soll-Zustand anwenden: what = packages (fehlende installieren) | users | network."""
+def host_apply(host_id: str, what: str, user: str = Depends(api_role("operator")), who: dict = Depends(api_user),
+               db: Database = Depends(get_db)):
+    """Soll-Zustand anwenden: what = packages (fehlende installieren) | users | service_access (nur Admins) |
+    network."""
     from .web_plans import APPLY_WHAT, apply_desired
-    jtype = {"packages": "install", "users": "user_ensure", "network": "network_apply"}.get(what)
+    jtype = {"packages": "install", "users": "user_ensure", "network": "network_apply",
+             "service_access": "service_access"}.get(what)
     if what not in APPLY_WHAT or not jtype:
-        raise HTTPException(status_code=404, detail="what: packages | users | network")
+        raise HTTPException(status_code=404, detail="what: packages | users | service_access | network")
+    if what == "service_access" and who["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Dienstzugänge dürfen nur Admins einrichten")
     host = _host(db, host_id, user, jtype)
     try:
         res = apply_desired(db, host, what, user)
     except ValueError as e:
         _fail(e)
     return {"message": res["message"], "job_ids": res["job_ids"]}
+
+
+# --------------------------------------------------------------------------
+# Dienstzugang: Konto, das per SSH genau einen Befehl ausführt (nur Admins)
+# --------------------------------------------------------------------------
+
+def _access(call, *args, **kw):
+    try:
+        return call(*args, **kw)
+    except ValueError as e:
+        _fail(e)
+
+
+@router.get("/hosts/{host_id}/service-access", tags=["hosts"], dependencies=[viewer])
+def service_access_list(host_id: str, db: Database = Depends(get_db)):
+    """Dienstzugänge dieses Hosts mit Abweichungen. `supported` ist leer, wenn der Host sie anbietet, sonst steht dort
+    der Grund; `scripts_allowed` = die lokale agent.conf erlaubt das Installieren von Skripten."""
+    from . import serviceaccess
+    host = _host(db, host_id)
+    return {"items": serviceaccess.reported(host), "supported": serviceaccess.supported(host),
+            "scripts_allowed": bool((host.get("facts") or {}).get("service_scripts"))}
+
+
+@router.post("/hosts/{host_id}/service-access/check", tags=["hosts"])
+def service_access_check(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+                         db: Database = Depends(get_db)):
+    """Angaben prüfen und Vorschau erstellen; ändert nichts auf dem Host. Felder: name, comment, ssh_keys (Liste), from
+    (Liste erlaubter Absender, leer = jeder), path (direkt unter /usr/local/sbin oder /usr/local/bin), sudo,
+    pass_original_command, sha256, script – dazu `packages`, die das Skript braucht. Ergebnis mit
+    GET …/service-access/checks/{check}."""
+    from . import serviceaccess
+    host, raw = _host(db, host_id, user), dict(body)
+    res = _access(serviceaccess.start_check, db, host, raw, user, raw.pop("packages", None))
+    return _job_out(res["job_id"], check=res["check"])
+
+
+@router.get("/hosts/{host_id}/service-access/checks/{check_id}", tags=["hosts"])
+def service_access_result(host_id: str, check_id: int, user: str = Depends(api_role("admin")),
+                          db: Database = Depends(get_db)):
+    """Ergebnis einer Prüfung (gilt einen Tag). `state`: running, failed, blocked (so geht es nicht), waiting (Skript
+    fehlt, `command` einmal als root ausführen), ready (anwendbar) oder applied. `result` enthält Konto, Schlüsselzeile,
+    sudo-Regel, Skript mit Unterschied, Hinweise und was geändert würde."""
+    from . import serviceaccess
+    return _access(serviceaccess.get_check, db, _host(db, host_id), check_id)
+
+
+class ServiceAccessRecheck(BaseModel):
+    install: bool = False            # vorher die fehlenden Pakete installieren
+
+
+@router.post("/hosts/{host_id}/service-access/checks/{check_id}/recheck", tags=["hosts"])
+def service_access_recheck(host_id: str, check_id: int, req: ServiceAccessRecheck = Body(default=ServiceAccessRecheck()),
+                           user: str = Depends(api_role("admin")), db: Database = Depends(get_db)):
+    """Mit denselben Angaben neu prüfen; `install: true` installiert vorher die fehlenden Pakete der Vorlage."""
+    from . import serviceaccess
+    res = _access(serviceaccess.recheck, db, _host(db, host_id, user), check_id, user, req.install)
+    return _job_out(res["job_id"], check=res["check"], install_job_id=res["install_job_id"])
+
+
+@router.post("/hosts/{host_id}/service-access", tags=["hosts"])
+def service_access_apply(host_id: str, body: dict[str, Any] = Body(...), user: str = Depends(api_role("admin")),
+                         db: Database = Depends(get_db)):
+    """Anlegen oder ändern: `{"check": 12}` wendet eine geprüfte Vorschau an, aber nur, wenn der Stand auf dem Host noch
+    derselbe ist. Oder direkt die Felder wie bei …/check; dann wird nichts Fremdes ersetzt, sondern der Job schlägt mit
+    Begründung fehl."""
+    from . import serviceaccess
+    host = _host(db, host_id, user)
+    if set(body) == {"check"} and isinstance(body["check"], int):
+        res = _access(serviceaccess.apply_check, db, host, body["check"], user)
+    else:
+        res = _access(serviceaccess.apply_direct, db, host, body, user)
+    return _job_out(res["job_id"], check=res["check"])
+
+
+@router.delete("/hosts/{host_id}/service-access/{name}", tags=["hosts"])
+def service_access_remove(host_id: str, name: str, remove_script: bool = False, user: str = Depends(api_role("admin")),
+                          db: Database = Depends(get_db)):
+    """Dienstzugang entfernen: Schlüssel, sudo-Regel und Konto. Das Skript bleibt, außer mit `remove_script=true` (nur,
+    wenn syschecker es installiert hat und es seitdem unverändert ist)."""
+    from . import serviceaccess
+    return _job_out(_access(serviceaccess.remove, db, _host(db, host_id, user), name, remove_script, user))
+
+
+@router.post("/service-access/template", tags=["hosts"], dependencies=[Depends(api_role("admin"))])
+def service_access_template(body: dict[str, Any] = Body(...)):
+    """Vorlage prüfen (Format „syschecker-service-access“, Version 1, siehe docs/dienstzugang.md) und die Felder daraus
+    zurückgeben: `spec`, `packages`, `files`. Speichert nichts; `files` zeigt syschecker nur an."""
+    from . import serviceaccess
+    return _access(serviceaccess.parse_template, body)
 
 
 # --------------------------------------------------------------------------
