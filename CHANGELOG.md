@@ -7,6 +7,8 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+## [0.19.0] – 2027-01-02
+
 ### Neu
 - **Team für VMs ohne Agent:** auf der VM-Seite oder für alle auf einmal unter *Teams → VMs zuordnen*. Das Team bekommt die
   Meldungen zu Ausfall, Ping und Sicherung. Kommt später ein Agent dazu, übernimmt die Maschine das Team.
