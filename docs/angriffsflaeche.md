@@ -4,7 +4,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 
 *erreichbar über*: In Docker beantwortet der Container **ingest** nur die Agent- und Installer-Pfade (von überall, auch aus dem Maschinennetz), **web** alles – aber nur aus `SYSCHECKER_ADMIN_NETS` ([architektur.md](architektur.md)). *Rolle*: viewer < operator < admin; zusätzlich gelten die Rechte pro Hostgruppe. Schreibende Web-Anfragen (POST) mit fremdem `Origin` lehnt der Server ab (CSRF).
 
-**855 Routen**, davon 509 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 443 API · 355 Weboberfläche.
+**856 Routen**, davon 509 schreibend · 6 für Agents · 51 ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) · 443 API · 356 Weboberfläche.
 
 ## Ohne Benutzer-Anmeldung (eigene Prüfung oder öffentlich) – besonders genau testen
 
@@ -794,6 +794,7 @@ Automatisch erzeugt aus den Routen des Servers (`python tools/gen_attack_surface
 | POST | `/settings/server` | web | admin |
 | GET | `/settings/update` | web | admin |
 | POST | `/settings/update` | web | admin |
+| GET | `/settings/update/live` | web | admin |
 | POST | `/settings/update/signers` | web | admin |
 | POST | `/settings/update/token` | web | admin |
 | GET | `/settings/windows` | web | admin |

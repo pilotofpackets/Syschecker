@@ -16,7 +16,7 @@ import urllib.request
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 
-from . import tlsctx
+from . import manuals, tlsctx
 from .db import Database
 from .deps import get_db, get_settings, web_role
 from .web import redirect, render
@@ -118,7 +118,16 @@ def server_save(request: Request, url: str = Form(""), action: str = Form("save"
 def update_page(request: Request, user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
     from . import selfupdate
     from .provisioning import base_url
-    return render(request, "settings_update.html", st=selfupdate.status(db), token=None, url=base_url(request))
+    return render(request, "settings_update.html", st=selfupdate.status(db), token=None, url=base_url(request),
+                  notes=manuals.release_notes, live_key=selfupdate.live_key)
+
+
+@router.get("/settings/update/live")
+def update_live(user: str = Depends(web_role("admin")), db: Database = Depends(get_db)):
+    """Stand eines laufenden Updates für die offene Seite (fragt alle 2 s, auch über den Neustart hinweg)."""
+    from . import selfupdate
+    st = selfupdate.status(db)
+    return {"key": selfupdate.live_key(st), "log": st["log"]}
 
 
 @router.post("/settings/update/signers", response_class=HTMLResponse)
@@ -130,7 +139,7 @@ def update_signers(request: Request, keys: str = Form(""), user: str = Depends(w
         selfupdate.set_signers(db, keys, user)
     except ValueError as e:                        # Eingabe behalten, Dialog wieder öffnen
         return render(request, "settings_update.html", st=selfupdate.status(db), token=None, url=base_url(request),
-                      sign_error=str(e),
+                      notes=manuals.release_notes, live_key=selfupdate.live_key, sign_error=str(e),
                       sign_input="" if "PRIVATE KEY" in keys else keys[:4000])
     return redirect("/settings/update", msg="Schlüssel gespeichert – der Updater prüft ab dem nächsten Lauf "
                                             "(innerhalb einer Minute) jede Signatur")
@@ -153,4 +162,5 @@ def update_token(request: Request, user: str = Depends(web_role("admin")), db: D
     token = selfupdate.new_token(db)
     db.audit(user, "system.updater_token", "neu erzeugt")
     from .provisioning import base_url
-    return render(request, "settings_update.html", st=selfupdate.status(db), token=token, url=base_url(request))
+    return render(request, "settings_update.html", st=selfupdate.status(db), token=token, url=base_url(request),
+                  notes=manuals.release_notes, live_key=selfupdate.live_key)

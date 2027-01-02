@@ -154,10 +154,16 @@ def status(db: Database) -> dict:
         "target": req.get("version") if state in ("requested", "running") else st.get("target"),
         "requested_by": req.get("by") or "",
         "waiting_for": _waiting(db, state, req),
-        "log": st.get("log") or "",
-        "message": st.get("message") or "",
+        # angefordert, aber noch nicht begonnen: Protokoll und Meldung wären die vom vorigen Update
+        "log": "" if state == "requested" else st.get("log") or "",
+        "message": "" if state == "requested" else st.get("message") or "",
         "finished_at": st.get("finished_at"),
     }
+
+
+def live_key(st: dict) -> str:
+    """Ändert sich dieser Wert (neue Version, anderer Stand), lädt die offene Seite neu."""
+    return f"{st['version']} {st['state']} {st['waiting_for']}".strip()
 
 
 def _waiting(db: Database, state: str, req: dict) -> str:

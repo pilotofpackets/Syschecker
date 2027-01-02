@@ -7,6 +7,15 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 
 ## [Unveröffentlicht]
 
+### Geändert
+- **syschecker aktualisieren** übersichtlicher: Der Knopf steht oben, die Änderungen sind lesbar formatiert, und die Angaben
+  zum Updater haben einen eigenen Kasten.
+
+### Behoben
+- **Seite während eines Updates:** Sie aktualisiert sich jetzt wirklich selbst, auch über den Neustart hinweg. Bisher blieb
+  sie stehen, bis man sie von Hand neu lud.
+- Nach *Auf … aktualisieren* stand dort bis zu einer Minute lang noch das Protokoll des vorigen Updates.
+
 ## [0.18.0] – 2027-01-02
 
 Linux-Agent 0.11.40. Den neuen Agent brauchen nur Hosts, auf denen du einen Dienstzugang anlegen willst.

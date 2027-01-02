@@ -130,3 +130,19 @@ def test_windows_keep_their_buttons_at_the_bottom(path):
         for foot in feet:
             last = re.findall(r"<button\b[^>]*>", foot)
             assert "data-close" not in last[-1] or len(last) == 1, f"Abbrechen gehört links neben Speichern: {w[:90]}"
+
+
+def test_spacing_classes_exist():
+    """„mt-16“ stand in einer Seite, aber nicht im Stylesheet: Der Abstand fehlte, ohne dass es auffiel."""
+    css = (TPL.parent / "static" / "style.css").read_text()
+    pattern = r"(?<![\w-])(?:[mp][tblrxy]?-\d+|fs-\w+|gap-\d+)(?![\w-])"
+    known = set(re.findall(r"\.(" + pattern.replace(r"(?<![\w-])", "") + ")", css))
+    used = {(f.name, c) for f in FILES for attr in re.findall(r'class="([^"]*)"', f.read_text())
+            for c in re.findall(pattern, attr)}
+    assert used and not sorted(u for u in used if u[1] not in known)
+
+
+def test_live_pages_really_refresh_themselves():
+    """data-live schaltet die automatische Aktualisierung ab – dann muss die Seite selbst nachladen."""
+    live = [f for f in FILES if re.search(r"<[a-z]+ [^>]*\bdata-live\b", f.read_text())]
+    assert live and not [f.name for f in live if "fetch(" not in f.read_text() or "setInterval(" not in f.read_text()]

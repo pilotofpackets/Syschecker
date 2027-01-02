@@ -176,6 +176,43 @@ def _target(href: str, source: str) -> str | None:
     return f"/help/handbuch/{slug}" + (f"#{frag}" if frag else "") if slug else None
 
 
+def _resolve_links(tok, rel: str, lang: str) -> None:
+    """Verweise eines Absatzes: auf die Anleitungen in syschecker, sonst nach außen oder nur als Text."""
+    if tok.type != "inline":
+        return
+    open_links = []
+    for c in tok.children or []:
+        if open_links and c.type in ("text", "code_inline") and re.fullmatch(r"[\w./-]+\.md", c.content):
+            slug = _BY_FILE.get(_BY_NAME.get(c.content.rsplit("/", 1)[-1], ""), "")   # Dateiname → Titel
+            if slug:
+                c.type, c.tag, c.content = "text", "", MANUALS[slug].title.get(lang)
+        if c.type == "link_open":
+            to = _target(str(c.attrGet("href") or ""), rel)
+            open_links.append(to)
+            if to is None:
+                c.type, c.tag, c.attrs = "span_open", "span", {}
+            else:
+                c.attrSet("href", to)
+                if to.startswith("http"):
+                    c.attrSet("target", "_blank")
+                    c.attrSet("rel", "noopener noreferrer")
+        elif c.type == "link_close" and open_links and open_links.pop() is None:
+            c.type, c.tag = "span_close", "span"
+        elif c.type == "image":                               # Bilder sind nicht dabei: Beschriftung zeigen
+            c.type, c.tag, c.attrs, c.children = "text", "", {}, None
+
+
+@lru_cache(maxsize=64)
+def release_notes(text: str) -> Markup:
+    """Abschnitt eines Releases aus CHANGELOG.md zum Anzeigen. HTML darin bleibt Text: Er kommt aus dem Repository."""
+    from markdown_it import MarkdownIt
+    md = MarkdownIt("commonmark", {"html": False})
+    tokens = md.parse(text)
+    for tok in tokens:
+        _resolve_links(tok, "CHANGELOG.md", "de")
+    return Markup(md.renderer.render(tokens, md.options, {}))
+
+
 @lru_cache(maxsize=2 * len(MANUALS))
 def _render(rel: str) -> tuple[str, tuple]:
     """(HTML ohne Hauptüberschrift, Inhaltsverzeichnis ((Sprungmarke, Text), …)) einer Datei."""
@@ -200,27 +237,7 @@ def _render(rel: str) -> tuple[str, tuple]:
             tok.attrSet("id", slug)
             if tok.tag == "h2":
                 toc.append((slug, plain))
-        if tok.type == "inline":
-            open_links = []
-            for c in tok.children or []:
-                if open_links and c.type in ("text", "code_inline") and re.fullmatch(r"[\w./-]+\.md", c.content):
-                    slug = _BY_FILE.get(_BY_NAME.get(c.content.rsplit("/", 1)[-1], ""), "")   # Dateiname → Titel
-                    if slug:
-                        c.type, c.tag, c.content = "text", "", MANUALS[slug].title.get(lang)
-                if c.type == "link_open":
-                    to = _target(str(c.attrGet("href") or ""), rel)
-                    open_links.append(to)
-                    if to is None:
-                        c.type, c.tag, c.attrs = "span_open", "span", {}
-                    else:
-                        c.attrSet("href", to)
-                        if to.startswith("http"):
-                            c.attrSet("target", "_blank")
-                            c.attrSet("rel", "noopener noreferrer")
-                elif c.type == "link_close" and open_links and open_links.pop() is None:
-                    c.type, c.tag = "span_close", "span"
-                elif c.type == "image":                               # Bilder sind nicht dabei: Beschriftung zeigen
-                    c.type, c.tag, c.attrs, c.children = "text", "", {}, None
+        _resolve_links(tok, rel, lang)
         if not skip:
             out.append(tok)
         elif tok.type == "heading_close":

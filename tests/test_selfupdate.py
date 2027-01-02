@@ -161,3 +161,42 @@ def test_changelog_section():
     text = "## [Unveröffentlicht]\n- x\n## [1.2.3] – 2026-01-01\n### Neu\n- a\n## [1.2.2]\n- b\n"
     assert updater.section(text, "1.2.3") == "### Neu\n- a"
     assert updater.section(text, "9.9.9") == ""
+
+
+def test_release_notes_are_readable_and_safe(app, web):
+    token = re.search(r"--token (upd_[\w-]+)", web.post("/settings/update/token").text).group(1)
+    u = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    v = newer()
+    notes = ("Linux-Agent 1. **Danach:** neu einrichten.\n\n### Neu\n- **Händler** im Inventar, `supplier`\n"
+             "- <script>alert(1)</script> [x](javascript:alert(1)) [Anleitung](docs/git.md) [weg](docs/gibtsnicht.md)\n")
+    u.post("/api/v1/updater/status", json={"mode": "compose", "available": [{"version": v, "notes": notes}]})
+    page = web.get("/settings/update").text
+    block = re.search(r'<div class="release-notes" lang="de">(.*?)</div>', page, re.S).group(1)
+    assert "<h3>Neu</h3>" in block and "<strong>Händler</strong>" in block and "<code>supplier</code>" in block
+    assert "<script" not in block and 'href="javascript' not in block and "gibtsnicht" not in block
+    assert 'href="/help/handbuch/git"' in block
+    assert page.index(f"Auf {v} aktualisieren") < page.index("release-notes")      # Knopf steht vor dem langen Text
+    web.post("/account/language", data={"language": "en"})
+    assert "<strong>Händler</strong> im Inventar" in web.get("/settings/update").text
+
+
+def test_requested_update_does_not_show_the_old_log(app, web, api):
+    """Bis der Updater beginnt, stand unter „Update auf … angefordert“ das Protokoll des vorigen Updates."""
+    token = re.search(r"--token (upd_[\w-]+)", web.post("/settings/update/token").text).group(1)
+    u = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    v = newer()
+    for body in ({"state": "running", "target": "0.1.0", "log": "ALTES PROTOKOLL\n"},
+                 {"state": "ok", "target": "0.1.0", "message": "ALTE MELDUNG"}, {"available": [{"version": v}]}):
+        u.post("/api/v1/updater/status", json={"mode": "compose", **body})
+    web.post("/settings/update", data={"version": v})
+    page, st = web.get("/settings/update").text, api.get("/api/v1/system/update").json()
+    assert st["state"] == "requested" and st["log"] == "" and st["message"] == ""
+    assert "ALTE" not in page and "Warte auf den Updater" in page
+    u.post("/api/v1/updater/status", json={"state": "running", "target": v, "log": "NEUES PROTOKOLL\n"})
+    page = web.get("/settings/update").text
+    assert "NEUES PROTOKOLL" in page and "ALTES" not in page
+    live = web.get("/settings/update/live").json()
+    assert live["log"] == "NEUES PROTOKOLL\n" and f'var key = "{live["key"]}"' in page
+    u.post("/api/v1/updater/status", json={"state": "ok", "target": v})
+    assert web.get("/settings/update/live").json()["key"] != live["key"]             # fertig: Seite lädt neu
+    assert TestClient(app).get("/settings/update/live", follow_redirects=False).status_code in (302, 303, 401)

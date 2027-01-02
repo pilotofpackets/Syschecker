@@ -21,27 +21,65 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
   {% elif st.state in ('requested', 'running') %}
   {{ m.sec_head('Update auf ' ~ st.target ~ ' ' ~ st.state_label, 'Datenbank sichern → Release auschecken → neu bauen und starten → prüfen. syschecker ist dabei kurz nicht erreichbar; diese Seite lädt danach von selbst neu.') }}
   {% if st.waiting_for %}<div class="flash warn">Wartet, bis das fertig ist, was gerade läuft – der Neustart bräche es sonst ab: {{ st.waiting_for }}. Das Update startet danach von selbst.</div>{% endif %}
-  <pre class="mono" style="white-space:pre-wrap;max-height:360px;overflow:auto" data-live>{{ st.log or 'Warte auf den Updater …' }}</pre>
+  <pre class="mono update-log" id="updatelog" data-live>{{ st.log or 'Warte auf den Updater …' }}</pre>
+  <p class="help m-0 mt-10" id="updatewait" role="status"></p>
+  <script>
+  // Live: alle 2 s Stand und Protokoll holen. Beim Neustart ist syschecker kurz weg – dann weiterfragen; ändert sich der
+  // Stand (begonnen, fertig, fehlgeschlagen), die Seite neu laden: danach gilt auch das neue Skript und Stylesheet.
+  (function () {
+    var key = {{ live_key(st)|_keep|tojson }}, log = document.getElementById("updatelog"), wait = document.getElementById("updatewait");
+    log.scrollTop = log.scrollHeight;
+    var busy = false, timer = setInterval(function () {
+      if (busy) return;
+      busy = true;
+      var stop = new AbortController(), limit = setTimeout(function () { stop.abort(); }, 8000);
+      fetch("/settings/update/live", {credentials: "same-origin", cache: "no-store", signal: stop.signal}).then(function (r) {
+        if (r.redirected) return {key: ""};
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+      }).then(function (d) {
+        wait.textContent = "";
+        if (d.key !== key) {
+          if (document.querySelector("dialog[open]")) return;          // offenes Fenster nicht wegreißen
+          clearInterval(timer);
+          location.replace(location.pathname);
+        } else if (d.log && d.log !== log.textContent) {
+          var end = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+          log.textContent = d.log;
+          if (end) log.scrollTop = log.scrollHeight;
+        }
+      }).catch(function () {
+        wait.textContent = "syschecker startet gerade neu. Die Seite lädt von selbst neu, sobald syschecker wieder erreichbar ist.";
+      }).then(function () { clearTimeout(limit); busy = false; });
+    }, 2000);
+  })();
+  </script>
   {% elif st.latest %}
-  {{ m.sec_head('Version ' ~ st.latest ~ ' ist verfügbar', 'Installiert ist ' ~ st.version ~ '. Was sich ändert:') }}
-  {% for a in st.available %}
-  <details class="fold"{% if loop.first %} open{% endif %}><summary>{{ a.version }}{% if a.date %} <span class="muted">· {{ a.date|day }}</span>{% endif %}{% if a.signed %} <span class="badge ok" title="Tag mit einem erlaubten Release-Schlüssel signiert (git verify-tag)">signiert</span>{% endif %}</summary>
-    <div class="fold-body"><pre class="changelog">{{ a.notes or 'Kein Changelog-Eintrag.' }}</pre></div></details>
-  {% endfor %}
+  <div class="update-head">
+  {{ m.sec_head('Version ' ~ st.latest ~ ' ist verfügbar') }}
   {% if st.connected %}
-  <form method="post" action="/settings/update" style="margin-top:14px" data-confirm="syschecker auf {{ st.latest }} aktualisieren?&#10;&#10;Vorher wird die Datenbank gesichert. syschecker ist ein bis zwei Minuten nicht erreichbar. Klappt der Start nicht, geht der Updater automatisch auf {{ st.version }} zurück.">
+  <form method="post" action="/settings/update" data-confirm="syschecker auf {{ st.latest }} aktualisieren?&#10;&#10;Vorher wird die Datenbank gesichert. syschecker ist ein bis zwei Minuten nicht erreichbar. Klappt der Start nicht, geht der Updater automatisch auf {{ st.version }} zurück.">
     <input type="hidden" name="version" value="{{ st.latest }}">
     <button type="submit">Auf {{ st.latest }} aktualisieren</button>
   </form>
   {% endif %}
+  </div>
+  {% for a in st.available %}
+  <details class="fold"{% if loop.first %} open{% endif %}><summary>Das ändert sich mit {{ a.version }}{% if a.date %} <span class="muted">{{ a.date|day }}</span>{% endif %}{% if a.signed %} <span class="badge ok" title="Tag mit einem erlaubten Release-Schlüssel signiert (git verify-tag)">signiert</span>{% endif %}</summary>
+    <div class="fold-body">{% if a.notes %}<div class="release-notes" lang="de">{{ notes(a.notes) }}</div>{% else %}<p class="help m-0">Kein Changelog-Eintrag.</p>{% endif %}</div></details>
+  {% endfor %}
   {% else %}
   {% if st.unsigned %}{{ m.sec_head('Kein signiertes Release verfügbar', 'Installiert ist ' ~ st.version ~ '. Es gibt eine neuere Version, ihr fehlt aber die gültige Signatur.') }}
   {% else %}{{ m.sec_head('syschecker ist aktuell', 'Version ' ~ st.version ~ ' – es gibt kein neueres Release.') }}{% endif %}
   {% endif %}
 
-  {% if st.configured %}
-  {% if st.unsigned %}<div class="flash warn mt-10">{{ st.unsigned|join(', ') }}: veröffentlicht, aber nicht mit deinem Release-Schlüssel signiert – wird deshalb nicht angeboten. <button type="button" class="link-btn" data-open="dlg-sign-release">So signierst du das Release</button></div>{% endif %}
-  <dl class="info-rows mt-16">
+  {% if st.unsigned %}<div class="flash warn mt-16 mb-0">{{ st.unsigned|join(', ') }}: veröffentlicht, aber nicht mit deinem Release-Schlüssel signiert – wird deshalb nicht angeboten. <button type="button" class="link-btn" data-open="dlg-sign-release">So signierst du das Release</button></div>{% endif %}
+  {% if st.log and st.state in ('failed', 'rolled_back') %}<details class="fold"><summary>Ablauf des letzten Updates</summary><div class="fold-body"><pre class="mono update-log">{{ st.log }}</pre></div></details>{% endif %}
+</div>
+{% if st.configured %}
+<div class="panel">
+  {{ m.sec_head('Updater') }}
+  <dl class="info-rows">
     <div class="info-row"><dt>Signaturen</dt><dd>
       {% if st.signature_state == 'active' %}<div class="info-val"><span class="badge ok">nur signierte Releases</span></div>
       <div class="info-hint">Schlüssel <span class="mono">{{ st.signer_keys|join(', ') }}</span></div>
@@ -55,18 +93,15 @@ sudo sh tools/install-updater.sh --url {{ url }} --token {{ token }}</pre>
       <div class="info-hint">Mit einem Release-Schlüssel installiert syschecker nur Versionen, die du selbst freigegeben hast – auch wenn jemand fremden Zugriff auf das Repository bekommt.</div>{% endif %}</dd>
       <div class="info-act">{% if st.signature_state in ('active', 'mismatch') %}<button type="button" class="small secondary" data-open="dlg-sign-release">Release signieren</button>{% else %}<button type="button" class="small{{ ' secondary' if st.signature_state != 'missing' }}" data-open="dlg-signers">{{ 'Einrichten' if st.signature_state == 'missing' else 'Schlüssel ändern' }}</button>{% endif %}</div></div>
     {% if st.notice and not st.unsigned %}<div class="info-row"><dt>Hinweis</dt><dd class="muted fs-13">{{ st.notice }}</dd></div>{% endif %}
-    <div class="info-row"><dt>Updater</dt><dd><div class="info-val">{% if st.connected %}<span class="badge ok">verbunden</span>{% elif st.seen_at %}<span class="badge crit">meldet sich nicht</span>{% else %}<span class="badge warn">noch nicht gemeldet</span>{% endif %}</div>
+    <div class="info-row"><dt>Verbindung</dt><dd><div class="info-val">{% if st.connected %}<span class="badge ok">verbunden</span>{% elif st.seen_at %}<span class="badge crit">meldet sich nicht</span>{% else %}<span class="badge warn">noch nicht gemeldet</span>{% endif %}</div>
       <div class="info-hint">{% if st.connected %}zuletzt {{ st.seen_at|ago }}{% if st.mode %} · {{ {'compose': 'Docker Compose', 'systemd': 'systemd-Dienst'}.get(st.mode, st.mode) }}{% endif %}{% elif st.seen_at %}zuletzt {{ st.seen_at|ago }} – auf dem Host prüfen: <code>systemctl status syschecker-updater.timer</code>{% else %}Befehl zum Einrichten auf dem Host ausgeführt?{% endif %}</div></dd></div>
     {% if st.finished_at and st.state in ('ok', 'failed', 'rolled_back') %}<div class="info-row"><dt>Letztes Update</dt><dd><div class="info-val"><span class="badge {{ 'ok' if st.state == 'ok' else 'crit' }}">{{ st.state_label }}</span> {{ st.target }} · {{ st.finished_at|dt }}</div>{% if st.message %}<div class="info-hint">{{ st.message }}</div>{% endif %}</dd></div>{% endif %}
   </dl>
-  {% if st.log and st.state in ('failed', 'rolled_back') %}<details class="fold"><summary>Ablauf des letzten Updates</summary><div class="fold-body"><pre class="mono" style="white-space:pre-wrap;max-height:360px;overflow:auto">{{ st.log }}</pre></div></details>{% endif %}
-  <details class="fold mt-16"><summary>Updater neu einrichten</summary><div class="fold-body">
+  <details class="fold"><summary>Updater neu einrichten</summary><div class="fold-body">
     <p class="help mt-0">Erzeugt ein neues Token; das alte gilt dann nicht mehr. Danach den angezeigten Befehl auf dem Host erneut ausführen.</p>
     <form method="post" action="/settings/update/token" data-confirm="Neues Updater-Token erzeugen? Das alte gilt dann nicht mehr."><button class="secondary small" type="submit">Neues Token</button></form>
   </div></details>
-  {% endif %}
 </div>
-{% if st.configured %}
 {% call m.drawer('dlg-signers', 'Signaturprüfung einrichten', 'Einmalig, dauert etwa zwei Minuten', action='/settings/update/signers', submit='Schlüssel speichern') %}
   {% if sign_error %}<div class="flash error" role="alert">{{ sign_error }}</div>{% endif %}
   {% include "_signers_fields.html" %}
