@@ -21,7 +21,7 @@ from .hostactions import ActionError
 from .hostplan import PACKAGE_RE, RESERVED_USERS, PlanError, ssh_fingerprint
 from .plural import count as pl_count
 
-MIN_AGENT = "0.11.39"
+MIN_AGENT = "0.11.40"
 HEAD = "#syschecker-service-access 1 "           # Ergebniszeile des Agents (JSON), siehe agent: ACCESS_HEAD
 FORMAT, VERSION = "syschecker-service-access", 1  # Vorlage, siehe docs/dienstzugang.md
 SCRIPT_MAX = 64 * 1024

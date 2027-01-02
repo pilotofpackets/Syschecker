@@ -210,6 +210,7 @@ def vm_set_ip(cluster_id: int, vmid: int, ip: str = Form(""), user: str = Depend
         return redirect(f"/vms/{cluster_id}/{vmid}", err=str(e))
     if not vms.get_vm(db, cluster_id, vmid):
         raise HTTPException(status_code=404)
+    _require_vm(db, user, cluster_id, vmid)
     vms.set_ip_manual(db, cluster_id, vmid, ip)
     db.audit(user, "vm.ip", f"{cluster_id}/{vmid} {ip or 'automatisch'}")
     return redirect(f"/vms/{cluster_id}/{vmid}", msg="Gespeichert")

@@ -3,7 +3,7 @@
 Ein Dienstzugang ist ein eingeschränktes Linux-Konto. Ein anderes System meldet sich damit per SSH an und darf genau
 einen festgelegten Befehl ausführen, sonst nichts. Beispiel: Ein Intranet holt sich Zertifikate von einem Webserver.
 
-Anlegen, ändern und entfernen können nur Admins. Es geht ab Linux-Agent 0.11.39, nicht unter Windows und macOS und nie
+Anlegen, ändern und entfernen können nur Admins. Es geht ab Linux-Agent 0.11.40, nicht unter Windows und macOS und nie
 auf Proxmox-Nodes.
 
 ## Anlegen

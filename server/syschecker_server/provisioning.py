@@ -13,7 +13,6 @@ Alle Endpunkte sind durch das Registrierungs-Token im Pfad bzw. Query geschützt
 
 from __future__ import annotations
 
-import hmac
 import re
 import shlex
 from pathlib import Path
@@ -26,6 +25,7 @@ from . import enrollment, hostplan, i18n, installers, signing
 from .db import Database, normalize_mac
 from .deps import get_db, get_settings
 from .installers import admin_group, password_hash_for, username_for
+from .security import same
 
 router = APIRouter()
 
@@ -42,7 +42,7 @@ def check_token(db: Database, token: str, profile: str | None = None, entry: boo
     dann den Bauplan). Ein Bauplan-Token gilt nur für das Profil seines Bauplans – sonst könnte man mit einem
     Bauplan-Token die Installationsdaten (Passwort-Hash, Ubuntu-Pro-Token) beliebiger Profile abrufen."""
     expected = db.get_setting("enroll_token") or ""
-    if token and expected and hmac.compare_digest(token, expected):
+    if token and expected and same(token, expected):
         if not enrollment.global_enroll_enabled(db) and not entry:
             # abgeschaltet: nur der PXE-Einstieg (steht fest in der DHCP-Konfiguration) bleibt erreichbar und
             # verweist auf das Bauplan-Token der Maschine – keine Profile, Passwort-Hashes oder Installer-Daten

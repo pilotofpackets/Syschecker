@@ -112,6 +112,15 @@ def test_unmanaged_order_lifecycle(app, client, web, setup, tmp_path):
     d = api.post(f"/api/v1/vms/{vid}/actions", json={"action": "shutdown"}).json()
     assert pve.vms[123]["status"] == "stopped"
     assert api.post(f"/api/v1/vms/{vid}/actions", json={"action": "format"}).status_code == 422
+    # Operator mit Hostgruppe: fremde VM nicht, die eigene Bestellung schon
+    from test_api_schedules import token_client
+    o = token_client(app, "grete", "operator", "Gibtsnicht")
+    assert o.post(f"/api/v1/vms/{vid}/actions", json={"action": "stop"}).status_code == 403
+    db = app.state.db
+    owner = db.one("SELECT created_by FROM host_plans WHERE id = ?", (vid,))["created_by"]
+    db.execute("UPDATE host_plans SET created_by = 'grete' WHERE id = ?", (vid,))
+    assert o.post(f"/api/v1/vms/{vid}/actions", json={"action": "start"}).status_code == 200
+    db.execute("UPDATE host_plans SET created_by = ? WHERE id = ?", (owner, vid))
     # ein anderer Operator darf nicht löschen, der Besteller schon
     make_user(web, "otto", "operator")
     o = login(app, "otto", "langes-passwort-1")

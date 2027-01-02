@@ -10,10 +10,9 @@ gebraucht – ein Wechsel betrifft nur zukünftige Installationen.
 
 from __future__ import annotations
 
-import hmac
 
 from .db import Database, now
-from .security import hash_token, new_token
+from .security import hash_token, new_token, same
 
 
 def global_enroll_enabled(db: Database) -> bool:
@@ -27,7 +26,7 @@ def approval_required(db: Database) -> bool:
 
 def is_global(db: Database, token: str) -> bool:
     expected = db.get_setting("enroll_token") or ""
-    return bool(token) and hmac.compare_digest(token, expected)
+    return bool(token) and same(token, expected)
 
 
 def client_token(db: Database) -> str:
@@ -41,7 +40,7 @@ def client_token(db: Database) -> str:
 
 def is_client(db: Database, token: str) -> bool:
     expected = db.get_setting("client_enroll_token") or ""
-    return bool(token and expected) and hmac.compare_digest(token, expected)
+    return bool(token and expected) and same(token, expected)
 
 
 def rotate_client(db: Database, user: str) -> str:

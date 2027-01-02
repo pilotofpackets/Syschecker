@@ -12,6 +12,7 @@ from . import (backupcover, backuptargets, groups, offsite, proxmox, pvenodes, r
 from .db import Database, now
 from .deps import get_db, require_web_user, web_role
 from .web import redirect, render
+from .permissions import require_vm_policy
 from .plural import count as pl_count
 
 router = APIRouter(include_in_schema=False)
@@ -300,6 +301,7 @@ def policy_run(pid: int, user: str = Depends(web_role("operator")), db: Database
     p = db.one("SELECT * FROM vm_policies WHERE id = ?", (pid,))
     if not p:
         raise HTTPException(status_code=404)
+    require_vm_policy(db, user, p)
     if not vmpolicy.start(db, p, by=user):
         return redirect("/vm-policies", err="Plan läuft bereits")
     db.audit(user, "vm_policy.run", p["name"])

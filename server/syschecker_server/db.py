@@ -1305,6 +1305,15 @@ PROFILE_TEXT_FIELDS = ("description", "os_id", "os_version", "kernel_pattern", "
                        "firewall_required", "allowed_ports")
 
 
+def _is_ip(value) -> bool:
+    """Nur echte IP-Adressen übernehmen: Die gemeldete Adresse steht im SSH-Befehl zum Kopieren und geht an ping."""
+    try:
+        ipaddress.ip_address(value if isinstance(value, str) else "")
+    except ValueError:
+        return False
+    return "%" not in value
+
+
 def _route_ip(report: dict) -> str | None:
     """IPv4 der Schnittstelle mit der Default-Route – die Adresse, unter der der Host erreichbar ist
     (nicht die einer Docker-Brücke o. ä.)."""
@@ -1858,9 +1867,9 @@ class Database:
         os_info = report.get("os") or {}
         kernel = (report.get("kernel") or {}).get("release", "")
         network = report.get("network") or []
-        primary_ip = _route_ip(report) \
-            or next((n.get("address") for n in network if n.get("family") == "inet"), None) \
-            or next((n.get("address") for n in network), None)
+        primary_ip = next((a for a in (_route_ip(report),
+                                       *(n.get("address") for n in network if n.get("family") == "inet"),
+                                       *(n.get("address") for n in network)) if a and _is_ip(a)), None)
 
         facts = {k: report.get(k) for k in (
             "kernel", "hardware", "disks", "network", "failed_units", "reboot_reasons",
@@ -2643,7 +2652,7 @@ class Database:
         if not token or not token.startswith("pl_"):
             return None
         for row in self.query("SELECT id, enroll_token FROM host_plans WHERE enroll_token != ''"):
-            if hmac.compare_digest(row["enroll_token"], token):
+            if hmac.compare_digest(row["enroll_token"].encode(), token.encode("utf-8", "replace")):
                 return self.get_plan(row["id"])
         return None
 

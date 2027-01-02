@@ -17,7 +17,7 @@ from . import hostactions, i18n
 from .api import DIAG_TOPICS, check_job_for_host, redact
 from .db import Database
 from .deps import api_role, api_user, get_db, get_settings
-from .permissions import require_host
+from .permissions import require_host, require_machine
 
 router = APIRouter(prefix="/api/v1")
 
@@ -846,6 +846,7 @@ def machine_save(req: MachineRequest, user: str = Depends(api_role("operator")),
     """Maschine anlegen oder ändern (gleiche MAC = ändern)."""
     if req.profile and not db.get_profile(req.profile):
         raise HTTPException(status_code=400, detail="Profil existiert nicht")
+    require_machine(db, user, req.mac)
     try:
         hostname = hostactions.save_machine(db, req.mac, req.hostname, req.profile, req.notes)
     except ValueError as e:
@@ -871,6 +872,7 @@ def machine_reinstall(mac: str, req: ReinstallRequest | None = None, user: str =
     """Neuinstallation beim nächsten PXE-Boot vormerken (enable=false: aufheben)."""
     m = _machine(db, mac)
     enable = True if req is None else req.enable
+    require_machine(db, user, mac)
     db.set_machine_reinstall(mac, enable)
     db.audit(user, "machine.reinstall" if enable else "machine.reinstall_off", f"{m['mac']} {m['hostname']}")
     return db.get_machine(mac)
@@ -879,6 +881,7 @@ def machine_reinstall(mac: str, req: ReinstallRequest | None = None, user: str =
 @router.delete("/provisioning/machines/{mac}", tags=["provisioning"])
 def machine_delete(mac: str, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     m = _machine(db, mac)
+    require_machine(db, user, mac)
     db.delete_machine(mac)
     db.audit(user, "machine.delete", f"{m['mac']} {m['hostname']}")
     return {"ok": True}

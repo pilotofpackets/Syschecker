@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from . import groups, maintenance, rollouts, scheduling, teamrules, teams, usertz
 from .db import Database, has_role
 from .deps import api_role, api_user, get_db, get_settings
-from .permissions import require_host
+from .permissions import require_host, require_rollout, require_schedule
 from .plural import count as pl_count
 
 router = APIRouter(prefix="/api/v1")
@@ -206,7 +206,7 @@ def schedule_get(sid: int, db: Database = Depends(get_db)):
 @router.put("/schedules/{sid}", tags=["schedules"])
 def schedule_update(sid: int, req: ScheduleRequest, user: str = Depends(api_role("operator")),
                     db: Database = Depends(get_db)):
-    _schedule_or_404(db, sid)
+    require_schedule(db, user, _schedule_or_404(db, sid))
     s = _clean_schedule(db, user, req)
     scheduling.save_schedule(db, s, user, sid)
     db.audit(user, "schedule.update", f"{s['name']}: {s['job_type']} {s['days']} {s['time']}")
@@ -216,6 +216,7 @@ def schedule_update(sid: int, req: ScheduleRequest, user: str = Depends(api_role
 @router.delete("/schedules/{sid}", tags=["schedules"])
 def schedule_delete(sid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     s = _schedule_or_404(db, sid)
+    require_schedule(db, user, s)
     db.execute("DELETE FROM schedules WHERE id = ?", (sid,))
     db.audit(user, "schedule.delete", s["name"])
     return {"ok": True}
@@ -226,6 +227,7 @@ def schedule_run(sid: int, request: Request, user: str = Depends(api_role("opera
                  db: Database = Depends(get_db), settings=Depends(get_settings)):
     """Zeitplan sofort ausführen (Jobs/Rollout anlegen bzw. Bericht senden)."""
     s = _schedule_or_404(db, sid)
+    require_schedule(db, user, s)
     jobs = scheduling.run_schedule(db, s, settings, notifier=request.app.state.notifier, force=True)
     db.audit(user, "schedule.run", s["name"])
     out = _schedule_out(db, _schedule_or_404(db, sid))
@@ -239,6 +241,7 @@ def _set_enabled(db: Database, table: str, oid: int, enabled: bool) -> None:
 @router.post("/schedules/{sid}/enable", tags=["schedules"])
 def schedule_enable(sid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     s = _schedule_or_404(db, sid)
+    require_schedule(db, user, s)
     _set_enabled(db, "schedules", sid, True)
     db.audit(user, "schedule.enable", s["name"])
     return _schedule_out(db, _schedule_or_404(db, sid))
@@ -247,6 +250,7 @@ def schedule_enable(sid: int, user: str = Depends(api_role("operator")), db: Dat
 @router.post("/schedules/{sid}/disable", tags=["schedules"])
 def schedule_disable(sid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     s = _schedule_or_404(db, sid)
+    require_schedule(db, user, s)
     _set_enabled(db, "schedules", sid, False)
     db.audit(user, "schedule.disable", s["name"])
     return _schedule_out(db, _schedule_or_404(db, sid))
@@ -399,6 +403,7 @@ def rollout_get(rid: int, db: Database = Depends(get_db)):
 def rollout_resume(rid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     """Angehaltenen Rollout fortsetzen (fehlgeschlagene Hosts werden übergangen)."""
     r = _rollout_or_404(db, rid)
+    require_rollout(db, user, rid)
     if r["state"] != "paused":
         raise HTTPException(status_code=409, detail=f"Rollout ist nicht angehalten ({rollouts.STATES[r['state']]})")
     rollouts.resume(db, rid, user)
@@ -409,6 +414,7 @@ def rollout_resume(rid: int, user: str = Depends(api_role("operator")), db: Data
 @router.post("/rollouts/{rid}/cancel", tags=["rollouts"])
 def rollout_cancel(rid: int, user: str = Depends(api_role("operator")), db: Database = Depends(get_db)):
     r = _rollout_or_404(db, rid)
+    require_rollout(db, user, rid)
     if r["state"] in ("done", "cancelled"):
         raise HTTPException(status_code=409, detail=f"Rollout ist bereits {rollouts.STATES[r['state']]}")
     rollouts.cancel(db, rid, user)

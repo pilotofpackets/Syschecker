@@ -3,7 +3,7 @@
 A service access is a restricted Linux account. Another system signs in with it over SSH and may run exactly one fixed
 command, nothing else. Example: an intranet fetches certificates from a web server.
 
-Only admins can create, change and remove it. It needs Linux agent 0.11.39 or later. It is not available on Windows and
+Only admins can create, change and remove it. It needs Linux agent 0.11.40 or later. It is not available on Windows and
 macOS and never on Proxmox nodes.
 
 ## Create

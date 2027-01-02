@@ -29,6 +29,9 @@ from .security import hash_password, new_token
 
 log = logging.getLogger("syschecker")
 
+# Beispielwerte aus deploy/.env.example und den Anleitungen – öffentlich bekannt, also nie als Passwort übernehmen
+EXAMPLE_PASSWORDS = ("bitte-aendern", "ein-langes-passwort", "a-long-password")
+
 DEFAULT_PROFILE = {
     "name": "ubuntu-24.04",
     "description": "Ubuntu 24.04 LTS Server – Standardprofil",
@@ -79,7 +82,7 @@ def bootstrap(db: Database, settings: Settings) -> None:
     if not db.list_users():
         # Erster Start (oder Upgrade von einer Version ohne Benutzerverwaltung): ersten Admin anlegen.
         legacy = db.get_setting("admin_password_hash")
-        if settings.admin_password:
+        if settings.admin_password and settings.admin_password not in EXAMPLE_PASSWORDS:
             pw_hash = hash_password(settings.admin_password)
         elif legacy:
             pw_hash = legacy
@@ -87,7 +90,7 @@ def bootstrap(db: Database, settings: Settings) -> None:
             password = new_token(12)
             pw_hash = hash_password(password)
             log.warning("=" * 60)
-            log.warning("Kein SYSCHECKER_ADMIN_PASSWORD gesetzt. Generiertes Passwort für '%s': %s",
+            log.warning("Kein (eigenes) SYSCHECKER_ADMIN_PASSWORD gesetzt. Generiertes Passwort für '%s': %s",
                         settings.admin_user, password)
             log.warning("=" * 60)
         db.create_user(settings.admin_user, pw_hash, "admin")

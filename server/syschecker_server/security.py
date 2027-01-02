@@ -43,6 +43,12 @@ def _parts(stored: str) -> tuple[int, str, str] | None:
     return None
 
 
+def same(a: str, b: str) -> bool:
+    """Zwei Geheimnisse in gleichbleibender Zeit vergleichen. compare_digest lehnt Zeichen außerhalb von ASCII mit einem
+    Fehler ab – ein solches Token im Header ergab einen Serverfehler statt „ungültig“."""
+    return hmac.compare_digest(a.encode("utf-8", "replace"), b.encode("utf-8", "replace"))
+
+
 def verify_password(password: str, stored: str) -> bool:
     parts = _parts(stored)
     if not parts:

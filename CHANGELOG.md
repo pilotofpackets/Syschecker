@@ -8,17 +8,24 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
 ## [Unveröffentlicht]
 
 ### Neu
-- **VMs automatisch wieder starten:** Geht eine VM unerwartet aus, startet syschecker sie wieder – nur für VMs, bei denen
-  es eingeschaltet ist (*Virtuelle Maschinen → Automatischer Start* oder auf der VM-Seite). Einmal je Ausfall, frühestens
-  6 Stunden nach dem letzten automatischen Start und nur mit genug freiem Arbeitsspeicher auf dem Node. Über syschecker
-  oder Proxmox ausgeschaltete VMs bleiben aus. Jeder Start steht unter *Jobs*, das Ergebnis in der Meldung.
-  API: `PUT /api/v1/proxmox/vms/{cluster_id}/{vmid}/auto-start`.
 - **Dienstzugang:** ein eingeschränktes Linux-Konto, mit dem sich ein anderes System per SSH anmeldet und genau einen
   festgelegten Befehl ausführen darf, auf Wunsch als root. Am Host unter *Konten*, in Profilen und Bauplänen und über die
   API; nur Admins. Vor dem Anwenden zeigt eine Vorschau Konto, Schlüsselzeile, sudo-Regel und Skript. Andere Systeme
   können die Angaben als Vorlage liefern. Das Skript legt syschecker selbst ab; `allow_service_scripts = false` in der
   agent.conf schaltet das auf einem Host ab. Abweichungen erscheinen am Host und im Grundcheck. Braucht den Linux-Agent
-  0.11.39, nie auf Proxmox-Nodes. Anleitung: [dienstzugang.md](docs/dienstzugang.md).
+  0.11.40, nie auf Proxmox-Nodes. Anleitung: [dienstzugang.md](docs/dienstzugang.md).
+
+## [0.17.4] – 2027-01-02
+
+Linux-Agent 0.11.39. **Nach dem Update:** auf den Linux-Servern *Nur den Agent aktualisieren*, auch auf den Proxmox-Nodes.
+Danach Sicherungsziele mit Borg einmal auf den Nodes neu einrichten.
+
+### Neu
+- **VMs automatisch wieder starten:** Geht eine VM unerwartet aus, startet syschecker sie wieder – nur für VMs, bei denen
+  es eingeschaltet ist (*Virtuelle Maschinen → Automatischer Start* oder auf der VM-Seite). Einmal je Ausfall, frühestens
+  6 Stunden nach dem letzten automatischen Start und nur mit genug freiem Arbeitsspeicher auf dem Node. Über syschecker
+  oder Proxmox ausgeschaltete VMs bleiben aus. Jeder Start steht unter *Jobs*, das Ergebnis in der Meldung.
+  API: `PUT /api/v1/proxmox/vms/{cluster_id}/{vmid}/auto-start`.
 - **Inventar: Händler** – wo ein Gerät gekauft wurde, im Fenster *Inventardaten*, in Liste, Suche, CSV-Export und -Import
   und über die API (`supplier`). Schon eingetragene Händler werden vorgeschlagen. Das Anschaffungsdatum steht jetzt auch
   in der Liste.
@@ -35,6 +42,26 @@ Die Agent-Versionen laufen getrennt (siehe jeweils „Agent“).
   diese Freigabe, und nach dem Entsperren fehlte sie. Seit 0.17.3 bleibt sie beim Sperren erhalten; jetzt kommen auch die
   früher verlorenen zurück – beim Entsperren von selbst, sonst mit einem Knopf im Reiter *Konten*.
 - **Benutzer bearbeiten** zeigt bei *sudo* und *SSH-Anmeldung mit Passwort* den jetzigen Stand statt nur „unverändert“.
+
+### Sicherheit
+- **Clients-Seite:** Ein präparierter Link (`/clients?filter=…`) konnte im Dialog *Exportieren* fremdes JavaScript mit den
+  Rechten der angemeldeten Person ausführen. Unbekannte Filter werden jetzt ignoriert, Werte im Skript sicher kodiert.
+- **Operatoren mit Hostgruppen** konnten an einigen Stellen auch fremde Hosts steuern: bestehende Zeitpläne und
+  Rollouts für alle Hosts ausführen, ändern oder löschen, Baupläne und PXE-Einträge fremder Maschinen zur
+  Neuinstallation vormerken und über die API VMs ein- und ausschalten (`/api/v1/vms/{id}/actions`), ihren
+  automatischen Start, ihre IP und ihren Platz in der Serverliste ändern oder einen VM-Sicherungsplan mit fremden VMs
+  starten. Überall gilt jetzt dieselbe Prüfung wie bei Jobs. Admins und Operatoren ohne Gruppen sind nicht betroffen.
+- **Borg mit Passphrase** sichert nie mehr in ein unverschlüsseltes Repository. Bisher hätte jemand mit Zugriff auf den
+  Backup-Server das Repository gegen ein unverschlüsseltes austauschen können; die nächste Sicherung wäre im Klartext dort
+  gelandet. Jetzt bricht sie mit einer Meldung ab. Auch beim Einrichten fällt ein vorhandenes unverschlüsseltes Repository
+  auf. Agent 0.11.39; Ziele mit Borg danach einmal auf den Nodes neu einrichten.
+- **SSH-Befehl zum Kopieren** (*Server → Übersicht*): Adresse und Benutzer meldet der Agent. Ein übernommener Host konnte
+  dort Shell-Zeichen unterbringen; jetzt werden nur echte IP-Adressen, Host- und Benutzernamen übernommen.
+- Tokens mit Umlauten o. ä. ergaben einen Serverfehler (HTTP 500) statt „ungültig“. Links zu Sicherheitsmeldungen aus
+  einem eigenen OSV-Spiegel müssen mit `http(s)://` beginnen.
+- **Beispielpasswort nie übernehmen:** Blieb beim ersten Start der Platzhalter aus `deploy/.env.example` oder den
+  Anleitungen stehen, galt er als Admin-Passwort. Jetzt erzeugt syschecker dann eines und schreibt es einmal ins Protokoll.
+  Bestehende Installationen ändern sich nicht – wer den Platzhalter noch nutzt, bitte unter *Mein Konto* ändern.
 
 ## [0.17.3] – 2026-12-28
 

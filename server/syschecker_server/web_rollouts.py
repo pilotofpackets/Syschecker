@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 from . import groups, rollouts, scheduling, verify
 from .db import JOB_TYPES, Database
 from .deps import get_db, get_settings, require_web_user, web_role
+from .permissions import require_rollout
 from .web import redirect, render
 from .plural import count as pl_count
 
@@ -52,6 +53,7 @@ def rollout_action(rid: int, action: str, user: str = Depends(web_role("operator
     r = rollouts.get(db, rid)
     if not r or action not in ("resume", "cancel"):
         raise HTTPException(status_code=404)
+    require_rollout(db, user, rid)
     if action == "resume":
         rollouts.resume(db, rid, user)
     else:

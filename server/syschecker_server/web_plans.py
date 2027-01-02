@@ -14,6 +14,7 @@ from . import hostplan, installers, proxmox, safety, usertz, vms
 from .db import Database, has_role, normalize_mac
 from .deps import current_user, get_db, require_web_user, web_role
 from .hostactions import ActionError
+from .permissions import require_plan
 from .provisioning import base_url, prov_url
 
 from .web import _visible_token, redirect, render, templates
@@ -202,6 +203,7 @@ async def plan_save(request: Request, user: str = Depends(web_role("operator")),
     plan_id = int(form.get("plan_id") or 0) or None
     host_id = form.get("host_id") or None
     old = db.get_plan(plan_id) if plan_id else None
+    require_plan(db, user, old, host_id)
     if old:
         # Passwort-Hashes behalten, wenn im Formular kein neues Passwort steht
         old_hashes = {u["name"]: u.get("password_hash") for u in old["plan"].get("users") or []}
@@ -623,6 +625,7 @@ def reinstall_plan(db: Database, plan_id: int, user: str) -> str:
         raise ActionError("Bauplan nicht gefunden oder bestehender Host", 404)
     if row["plan"]["method"] == "proxmox":
         raise ActionError("Proxmox-VMs: „Komplett neu aufsetzen“ verwenden (löscht die alte VM und baut sie neu)", 400)
+    require_plan(db, user, row)
     reset_for_reinstall(db, row)
     msg = "Neues Einmal-Token erzeugt"
     if row["plan"]["method"] == "pxe":
@@ -643,6 +646,7 @@ def plan_reinstall(plan_id: int, user: str = Depends(web_role("operator")), db: 
 
 @router.post("/plans/{plan_id}/delete")
 def plan_delete(plan_id: int, user: str = Depends(web_role("operator")), db: Database = Depends(get_db)):
+    require_plan(db, user, db.get_plan(plan_id))
     db.execute("DELETE FROM host_plans WHERE id = ?", (plan_id,))
     db.audit(user, "plan.delete", str(plan_id))
     return redirect("/plans", msg="Bauplan gelöscht (die VM/Maschine selbst bleibt unverändert)")

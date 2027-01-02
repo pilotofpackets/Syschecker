@@ -230,7 +230,7 @@ def test_retry_needs_admin_and_keeps_script(api, app, web, host):
 
 
 def test_not_on_proxmox_old_agents_or_windows(api, app, tmp_path):
-    old = Host(app, tmp_path / "old", "alt01", version="0.11.38")
+    old = Host(app, tmp_path / "old", "alt01", version="0.11.39")
     r = api.post(old.url + "/check", json=SPEC)
     assert r.status_code == 409 and sa.MIN_AGENT in r.json()["detail"]
     assert sa.MIN_AGENT in api.get(old.url).json()["supported"]
@@ -470,7 +470,7 @@ def test_web_template(web):
 
 
 def test_web_old_agent_is_explained(app, web, tmp_path):
-    old = Host(app, tmp_path / "alt", "alt01", "0.11.38")
+    old = Host(app, tmp_path / "alt", "alt01", "0.11.39")
     page = web.get(f"/hosts/{old.id}?tab=accounts").text
     assert sa.MIN_AGENT in page and "Dienstzugang anlegen" not in page
 
